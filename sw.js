@@ -6,7 +6,7 @@
 // classic scripts share the worker's global lexical scope and can collide.
 try {
   importScripts(new URL(
-    "./scramjet-runtime/controller/controller.sw.js",
+    "./scramjet-runtime/controller/controller.sw.js?v=3.1.2",
     self.location.href
   ).href);
 } catch (error) {

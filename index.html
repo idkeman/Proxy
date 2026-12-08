@@ -7,10 +7,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet" />
-    <script src="./scramjet-runtime/scramjet/scramjet.js?v=3.1.1"></script>
-    <script src="./scramjet-runtime/controller/controller.api.js?v=3.1.1"></script>
-    <script src="./scramjet-runtime/epoxy/index.js?v=3.1.1"></script>
-    <script src="./scramjet-runtime/libcurl/index.js?v=3.1.1"></script>
+    <script src="./scramjet-runtime/scramjet/scramjet.js?v=2.1.0"></script>
+    <script src="./scramjet-runtime/controller/controller.api.js?v=2.1.0"></script>
     <style>
       *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
       html, body { height: 100%; overflow: hidden; background: #000; font-family: 'Roboto', sans-serif; color: #fff; }
@@ -609,7 +607,7 @@
       // IMMEDIATE marker — if you don't see "Script started..." appear
       // instantly on page load, the module script is not executing at all,
       // which means this is a deployment/caching issue, not a logic bug.
-      document.getElementById('status').textContent = 'Script started — build v2.1'
+      document.getElementById('status').textContent = 'Script started — Scramjet 2.1.0'
 
       const status  = document.getElementById('status')
       const home    = document.getElementById('home')
@@ -652,10 +650,6 @@
       const wispSetBtn  = document.getElementById('wisp-set-btn')
       const wispResetBtn = document.getElementById('wisp-reset-btn')
       const wispToast   = document.getElementById('wisp-toast')
-      const transportLibcurlBtn = document.getElementById('transport-libcurl-btn')
-      const transportEpoxyBtn   = document.getElementById('transport-epoxy-btn')
-      const transportSaveBtn   = document.getElementById('transport-save-btn')
-      const transportResetBtn  = document.getElementById('transport-reset-btn')
 
       // ── Loading bar — fake but convincing multi-stage progress ────────
       // Fast burst at the start, slows down as it approaches the "end",
@@ -826,18 +820,15 @@
       let controller = null;
       let scramjetFrame = null;
       async function verifyActiveTransport() {
-        document.documentElement.setAttribute('data-active-transport', currentTransport);
-        document.documentElement.setAttribute('data-active-transport-raw', 'Scramjet Controller transport: ' + currentTransport);
+        document.documentElement.setAttribute('data-active-transport', 'epoxy');
+        document.documentElement.setAttribute('data-active-transport-raw', 'Scramjet 2.1.0 Controller transport: Epoxy/Wisp');
       }
 
       const BASE = new URL('./', document.baseURI).pathname
       let DEFAULT_WISP = 'wss://dkwmkvruzebnqlmvwzhy.supabase.co/functions/v1/proxy-wisp/'
-      let DEFAULT_TRANSPORT = 'epoxy'
 
-      // Fetch fork-configurable defaults from wisp.txt and transport.txt at
-      // the repo root. This lets anyone who forks this project change the
-      // default WISP server / transport method for all their users just by
-      // editing a plain text file — no need to touch index.html at all.
+      // Fetch the WISP endpoint from wisp.txt so forks can change their
+      // transport endpoint without changing the proxy implementation.
       async function loadForkDefaults() {
         try {
           const wispText = await fetch(BASE + 'wisp.txt').then(r => r.text())
@@ -847,49 +838,20 @@
           console.warn('[Scramjet STATIC] Could not load wisp.txt, using built-in default:', e)
         }
 
-        try {
-          const transportText = await fetch(BASE + 'transport.txt').then(r => r.text())
-          const match = transportText.match(/current transport method:\s*(\w+)/i)
-          if (match && match[1]) {
-            const val = match[1].trim().toLowerCase()
-            if (val === 'libcurl' || val === 'epoxy') DEFAULT_TRANSPORT = val
-          }
-        } catch (e) {
-          console.warn('[Scramjet STATIC] Could not load transport.txt, using built-in default:', e)
+      }
+      let EpoxyTransportClass = null;
+      async function createEpoxyTransport(wispUrl) {
+        if (!EpoxyTransportClass) {
+          const transportModule = await import(BASE + 'scramjet-runtime/epoxy/index.mjs');
+          EpoxyTransportClass = transportModule.default;
         }
-      }
-      let currentTransport = DEFAULT_TRANSPORT // 'libcurl' or 'epoxy'
-      let pendingTransport = DEFAULT_TRANSPORT // what's selected in UI but not yet saved
-
-      function transportConstructor(method) {
-        const api = method === 'libcurl' ? window.LibcurlTransport : window.EpoxyTransport;
-        const Constructor = api && (method === 'libcurl' ? api.LibcurlClient : api.EpoxyClient);
-        if (typeof Constructor !== 'function') throw new Error(method + ' transport bundle failed to load.');
-        return Constructor;
-      }
-
-      function getSavedTransport() {
-        try {
-          const saved = localStorage.getItem('fish-transport')
-          return (saved === 'epoxy' || saved === 'libcurl') ? saved : DEFAULT_TRANSPORT
-        } catch (e) {
-          console.warn('[Scramjet STATIC] localStorage unavailable, using default transport:', e)
-          return DEFAULT_TRANSPORT
+        if (typeof EpoxyTransportClass !== 'function') {
+          throw new Error('Scramjet Epoxy transport module did not export its transport class.');
         }
-      }
-
-      function saveTransportChoice(method) {
-        try {
-          localStorage.setItem('fish-transport', method)
-        } catch (e) {
-          console.warn('[Scramjet STATIC] Could not persist transport choice:', e)
-        }
-      }
-
-      function setTransportUI(method) {
-        pendingTransport = method
-        transportLibcurlBtn.classList.toggle('active', method === 'libcurl')
-        transportEpoxyBtn.classList.toggle('active', method === 'epoxy')
+        const transport = new EpoxyTransportClass({ wisp: wispUrl });
+        await transport.init();
+        if (!transport.ready) throw new Error('Epoxy/Wisp transport did not become ready.');
+        return transport;
       }
 
       function getSavedWisp() {
@@ -944,8 +906,8 @@
         wispSetBtn.disabled = true;
         wispResetBtn.disabled = true;
         try {
-          const Transport = transportConstructor(currentTransport);
-          await controller.setTransport(new Transport({ wisp: url }));
+          const transport = await createEpoxyTransport(url);
+          controller.setTransport(transport);
           if (persist) saveWisp(url);
           wispInput.value = url;
           wispToast.textContent = 'WISP server updated!';
@@ -976,52 +938,6 @@
           await applyWisp(DEFAULT_WISP)
         } catch (e) {
           console.error('[Scramjet STATIC] WISP reset failed:', e)
-        }
-      })
-
-      // ── Transport method (libcurl / epoxy) ─────────────────────────────
-      async function applyTransport(method) {
-        if (!controller) return;
-        transportSaveBtn.disabled = true;
-        transportResetBtn.disabled = true;
-        try {
-          const Transport = transportConstructor(method);
-          await controller.setTransport(new Transport({ wisp: wispInput.value || getSavedWisp() }));
-          currentTransport = method;
-          saveTransportChoice(method);
-          setTransportUI(method);
-          await verifyActiveTransport();
-          wispToast.textContent = 'Transport method set!';
-          showToast();
-        } catch (err) {
-          wispToast.textContent = 'Error: ' + err.message;
-          wispToast.style.background = '#ff6b6b';
-          showToast();
-          console.error('[Scramjet 2.x] Transport switch failed:', err);
-        } finally {
-          transportSaveBtn.disabled = false;
-          transportResetBtn.disabled = false;
-        }
-      }
-
-      // Clicking libcurl/epoxy only updates the UI selection —
-      // it does NOT apply until Save is pressed
-      transportLibcurlBtn.addEventListener('click', () => setTransportUI('libcurl'))
-      transportEpoxyBtn.addEventListener('click', () => setTransportUI('epoxy'))
-
-      transportSaveBtn.addEventListener('click', async () => {
-        try {
-          await applyTransport(pendingTransport)
-        } catch (e) {
-          console.error('[Scramjet STATIC] Transport save failed:', e)
-        }
-      })
-
-      transportResetBtn.addEventListener('click', async () => {
-        try {
-          await applyTransport(DEFAULT_TRANSPORT)
-        } catch (e) {
-          console.error('[Scramjet STATIC] Transport reset failed:', e)
         }
       })
 
@@ -1297,11 +1213,8 @@
         await loadForkDefaults();
         const WISP = getSavedWisp();
         wispInput.value = WISP;
-        currentTransport = getSavedTransport();
-        setTransportUI(currentTransport);
-
-        status.textContent = 'Registering Scramjet service worker…';
-        const registration = await navigator.serviceWorker.register(BASE + 'sw.js?v=3.1.2', { scope: BASE, updateViaCache: 'none' });
+        status.textContent = 'Loading Scramjet 2.1.0…';
+        const registration = await navigator.serviceWorker.register(BASE + 'sw.js?v=2.1.0', { scope: BASE, updateViaCache: 'none' });
         await registration.update();
         const installingWorker = registration.installing;
         if (installingWorker) {
@@ -1328,36 +1241,28 @@
         if (!serviceWorker) throw new Error('Scramjet service worker is not active.');
 
         const Controller = window.$scramjetController && window.$scramjetController.Controller;
-        if (typeof Controller !== 'function') throw new Error('Scramjet Controller API failed to load.');
-        const transportFor = method => {
-          const api = method === 'libcurl' ? window.LibcurlTransport : window.EpoxyTransport;
-          const Ctor = api && (method === 'libcurl' ? api.LibcurlClient : api.EpoxyClient);
-          if (typeof Ctor !== 'function') throw new Error(method + ' transport bundle failed to load.');
-          return new Ctor({ wisp: WISP });
-        };
+        if (typeof Controller !== 'function') throw new Error('Scramjet 2.1.0 Controller API failed to load.');
 
-        status.textContent = 'Connecting ' + currentTransport + ' transport…';
-        // GitHub Pages hosts this project below /Proxy/, not at the origin root.
-        // Scramjet's defaults use root-absolute runtime URLs and /~/sj/, which
-        // escape the project path and return GitHub Pages 404s.
+        // Scramjet 2.1.0 uses the new ProxyTransport interface. Initialize
+        // Epoxy before passing it to the controller.
+        status.textContent = 'Connecting Epoxy/Wisp transport…';
+        const transport = await createEpoxyTransport(WISP);
+
+        // GitHub Pages serves this project below /Proxy/, so every runtime
+        // asset and virtual URL must stay under the project base path.
         const runtimeConfig = {
           prefix: BASE + '~/sj/',
           scramjetPath: BASE + 'scramjet-runtime/scramjet/scramjet.js',
           injectPath: BASE + 'scramjet-runtime/controller/controller.inject.js',
           wasmPath: BASE + 'scramjet-runtime/scramjet/scramjet.wasm'
         };
-        try {
-          controller = new Controller({ serviceworker: serviceWorker, transport: transportFor(currentTransport), config: runtimeConfig });
-          await controller.ready;
-        } catch (transportError) {
-          if (currentTransport !== 'epoxy') throw transportError;
-          console.warn('[Scramjet 2.x] Epoxy failed; falling back to libcurl.', transportError);
-          currentTransport = 'libcurl';
-          saveTransportChoice('libcurl');
-          setTransportUI('libcurl');
-          controller = new Controller({ serviceworker: serviceWorker, transport: transportFor('libcurl'), config: runtimeConfig });
-          await controller.ready;
-        }
+
+        controller = new Controller({
+          serviceworker: serviceWorker,
+          transport,
+          config: runtimeConfig
+        });
+        await controller.wait();
         scramjetFrame = controller.createFrame(frame);
         await verifyActiveTransport();
 

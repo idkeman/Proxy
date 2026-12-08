@@ -4,3 +4,6 @@ npm-debug.log*
 .env.*
 !.env.example
 .DS_Store
+
+.engine/
+_site/

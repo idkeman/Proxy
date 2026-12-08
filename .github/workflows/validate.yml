@@ -49,6 +49,20 @@ jobs:
           curl --silent --show-error --fail https://dkwmkvruzebnqlmvwzhy.supabase.co/functions/v1/proxy-wisp/healthz | grep -q '"status":"ok"'
           curl --silent --show-error --fail 'https://dkwmkvruzebnqlmvwzhy.supabase.co/functions/v1/proxy-wisp/healthz?tcp=1' | grep -q '"outboundTcp":true'
           node tests/wisp-smoke.mjs
+      - name: Install Scramjet runtime for local browser test
+        run: |
+          npm install --prefix .engine --no-save --ignore-scripts --no-audit --no-fund \
+            @mercuryworkshop/scramjet@2.1.0 \
+            @mercuryworkshop/scramjet-controller@0.1.0 \
+            @mercuryworkshop/proxy-transports@1.0.2 \
+            @mercuryworkshop/epoxy-transport@3.0.2
+          mkdir -p scramjet-runtime/{scramjet,controller,epoxy}
+          cp -a .engine/node_modules/@mercuryworkshop/scramjet/dist/. scramjet-runtime/scramjet/
+          cp -a .engine/node_modules/@mercuryworkshop/scramjet-controller/dist/. scramjet-runtime/controller/
+          cp -a .engine/node_modules/@mercuryworkshop/epoxy-transport/dist/. scramjet-runtime/epoxy/
+          test -s scramjet-runtime/scramjet/scramjet.js
+          test -s scramjet-runtime/controller/controller.sw.js
+          test -s scramjet-runtime/epoxy/index.mjs
       - name: Install Chromium for real browser tests
         run: npx playwright install --with-deps chromium
       - name: Test local Scramjet proxy in Chromium

@@ -3,6 +3,22 @@ import { chromium } from "playwright";
 const base = "https://idkeman.github.io/Proxy/";
 const target = "https://example.com/";
 const browser = await chromium.launch({ headless: true });
+const runtimeAssets = [
+  "sw.js?v=2.1.0",
+  "scramjet-runtime/versions.txt",
+  "scramjet-runtime/scramjet/scramjet.js?v=2.1.0",
+  "scramjet-runtime/scramjet/scramjet.wasm",
+  "scramjet-runtime/controller/controller.api.js?v=2.1.0",
+  "scramjet-runtime/controller/controller.inject.js",
+  "scramjet-runtime/controller/controller.sw.js?v=2.1.0",
+  "scramjet-runtime/epoxy/index.mjs"
+];
+
+for (const asset of runtimeAssets) {
+  const response = await fetch(new URL(asset, base));
+  console.log("DEPLOYED ASSET", response.status, asset);
+  if (!response.ok) throw new Error("Deployed Scramjet asset returned HTTP " + response.status + ": " + asset);
+}
 
 async function assertScramjetReady(page) {
   await page.waitForFunction(() => {
@@ -27,7 +43,11 @@ try {
   const page = await browser.newPage();
   const runtimeErrors = [];
   const failedRequests = [];
+  const badResponses = [];
 
+  page.on("response", (response) => {
+    if (response.status() >= 400) badResponses.push("HTTP " + response.status() + " " + response.url());
+  });
   page.on("pageerror", (error) => runtimeErrors.push(error.stack || error.message));
   page.on("console", (message) => {
     if (message.type() === "error") runtimeErrors.push(message.text());
@@ -82,6 +102,8 @@ try {
   await page.close();
 } catch (error) {
   console.error("LIVE SCRAMJET TEST FAILED:", error.stack || error.message);
+  console.error("HTTP errors:", badResponses.join("\\n"));
+  console.error("Failed requests:", failedRequests.join("\\n"));
   throw error;
 } finally {
   await browser.close();

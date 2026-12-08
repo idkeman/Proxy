@@ -36,7 +36,7 @@ jobs:
       - name: Assemble the Scramjet-only static site
         run: |
           mkdir -p _site/scramjet-runtime/{scramjet,controller,epoxy}
-          rsync -a --exclude '_site' --exclude '.engine' --exclude '.git' --exclude '.github' --exclude 'node_modules' ./ _site/
+          rsync -a --exclude '_site' --exclude '.engine' --exclude '.git' --exclude '.github' --exclude 'node_modules' --exclude 'public' --exclude 'bare-mux' --exclude 'scramjet-engine' --exclude 'transport' --exclude 'scripts' ./ _site/
           cp -a .engine/node_modules/@mercuryworkshop/scramjet/dist/. _site/scramjet-runtime/scramjet/
           cp -a .engine/node_modules/@mercuryworkshop/scramjet-controller/dist/. _site/scramjet-runtime/controller/
           cp -a .engine/node_modules/@mercuryworkshop/epoxy-transport/dist/. _site/scramjet-runtime/epoxy/

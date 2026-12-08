@@ -879,7 +879,7 @@
         if (!/^wss?:\/\//i.test(url)) {
           url = 'wss://' + url
         }
-        // Ensure trailing slash — bare-mux/wisp-js expects the path to end in /
+        // Ensure trailing slash — the Wisp WebSocket endpoint expects a path ending in /
         if (!url.endsWith('/')) {
           url += '/'
         }

@@ -18,7 +18,7 @@ This repository uses one proxy engine: Scramjet. The controller and Epoxy packag
 
 ## How deployment works
 
-The GitHub Actions Pages workflow installs the exact Scramjet runtime packages, copies their browser bundles into `scramjet-runtime/`, and deploys the static site. The Scramjet core, controller API, controller service worker, WASM file, and Epoxy module are all served from this repository under the `/Proxy/` project path.
+The GitHub Actions Pages workflow installs the exact Scramjet runtime packages, copies their browser bundles into `scramjet-runtime/`, commits those generated assets so both GitHub Pages deployment paths can serve them, and deploys the static site. The Scramjet core, controller API, controller service worker, WASM file, and Epoxy module are all served from this repository under the `/Proxy/` project path.
 
 The Wisp endpoint is a separate Supabase Edge Function. GitHub Pages hosts the frontend and runtime assets; Supabase provides the WebSocket/TCP transport.
 

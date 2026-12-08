@@ -472,12 +472,12 @@
             <li>Rebuilt back/forward navigation to reliably return home without falling through to the browser's own history</li>
             <li>Fixed a service worker race condition that could cause the app to hang on "Writing config…" after a reload</li>
             <li>Preserved the configurable WISP endpoint and saved transport preferences</li>
-            <li>Migrated transport handling from deprecated Bare-Mux to the Scramjet 2.x controller transport API</li>
-            <li>Added Scramjet 2.x controller-based transport selection with Epoxy and libcurl support</li>
+            <li>Migrated the proxy to the stable Scramjet 2.1.0 controller transport API</li>
+            <li>Updated to the stable Scramjet 2.1.0 controller API with the current Epoxy/Wisp transport</li>
             <li>Added a real animated loading progress bar for page navigation</li>
             <li>Added floating reload and home controls, including live network-loss detection during reload with a clear "no internet" message</li>
             <li>Added an About page (about.md) linked from the home screen, plus a build version label</li>
-            <li>Added fork-friendly configuration — wisp.txt and transport.txt at the repo root let anyone who forks the project set their own default WISP server or transport method just by editing a text file, no code changes required</li>
+            <li>Added fork-friendly WISP configuration — edit wisp.txt to change the WISP endpoint without changing the proxy engine</li>
             <li>Added a one-time "Welcome to Scramjet STATIC v2" release popup with full changelog, shown on first visit to this version</li>
             <li>Added confetti celebration animation on the home screen for the v2 launch</li>
             <li>Fixed home screen footer text (build label and About link) remaining visible through the proxy iframe instead of being hidden while browsing</li>
@@ -485,12 +485,12 @@
             <li>Full firefox support is now added, expoy transport enables compatibility with Firefox</li>
           </ul>
         </div>
-        <p class="outro">Enjoy Scramjet STATIC build 2.0 — thanks for using the proxy!</p>
+        <p class="outro">Powered by Scramjet 2.1.0 — thanks for using the proxy!</p>
         <button id="release-close-btn">Got it!</button>
       </div>
     </div>
 
-    <div id="build-label">Build 3.0 · Scramjet 2.x</div>
+    <div id="build-label">Build 2.1.0 · Scramjet</div>
     <a id="about-link" href="https://hahahah67-pixel.github.io/scramjet-static/about.md" target="_blank" rel="noopener">about</a>
     <div id="home">
       <h1 class="title">Proxy <span>WEB</span></h1>
@@ -548,21 +548,6 @@
           <button id="wisp-reset-btn" class="wisp-btn reset">Reset</button>
         </div>
 
-        <div class="wisp-divider"></div>
-
-        <div class="wisp-label">TRANSPORT METHOD</div>
-        <div class="wisp-row">
-          <div class="transport-toggle">
-            <button id="transport-libcurl-btn" class="transport-opt active" data-transport="libcurl">
-              libcurl <span class="suggested">(default, suggested)</span>
-            </button>
-            <button id="transport-epoxy-btn" class="transport-opt" data-transport="epoxy">
-              epoxy
-            </button>
-          </div>
-          <button id="transport-save-btn" class="wisp-btn save">Save</button>
-          <button id="transport-reset-btn" class="wisp-btn reset">Reset</button>
-        </div>
       </div>
     </div>
 

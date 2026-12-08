@@ -1,71 +1,70 @@
 import { chromium } from "playwright";
 
+const base = "http://127.0.0.1:8080/";
+const target = "https://example.com/";
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage();
-const runtimeErrors = [];
+const errors = [];
 const failedRequests = [];
-page.on("pageerror", (error) => runtimeErrors.push("pageerror: " + (error.stack || error.message)));
+
+page.on("pageerror", (error) => errors.push(error.stack || error.message));
 page.on("console", (message) => {
-  if (message.type() === "error") runtimeErrors.push("console: " + message.text());
+  if (message.type() === "error") errors.push(message.text());
 });
-page.on("requestfailed", (request) => failedRequests.push(request.url() + " :: " + request.failure()?.errorText));
+page.on("requestfailed", (request) => {
+  failedRequests.push(request.url() + " :: " + request.failure()?.errorText);
+});
 page.on("response", (response) => {
-  if (response.status() >= 400) runtimeErrors.push("HTTP " + response.status() + " " + response.url());
+  if (response.status() >= 400) errors.push("HTTP " + response.status() + " " + response.url());
 });
+
+async function assertScramjetLoaded() {
+  await page.waitForFunction(() => {
+    const status = document.querySelector("#status")?.textContent?.trim();
+    return status === "Ready" || status?.startsWith("Error:");
+  }, { timeout: 60000 });
+
+  const state = await page.evaluate(() => ({
+    status: document.querySelector("#status")?.textContent?.trim(),
+    core: window.$scramjet?.versionInfo?.version,
+    controller: window.$scramjetController?.versionInfo?.version,
+    workerControlled: Boolean(navigator.serviceWorker.controller)
+  }));
+
+  if (state.status !== "Ready") throw new Error("Scramjet did not initialize: " + JSON.stringify(state));
+  if (state.core !== "2.1.0") throw new Error("Expected Scramjet 2.1.0, got " + state.core);
+  if (state.controller !== "0.1.0") throw new Error("Expected controller 0.1.0, got " + state.controller);
+  if (!state.workerControlled) throw new Error("The Scramjet service worker did not take control.");
+}
 
 try {
-  await page.goto("http://127.0.0.1:8080/?url=https%3A%2F%2Fexample.com", {
-    waitUntil: "domcontentloaded",
-    timeout: 30000
-  });
+  await page.goto(base, { waitUntil: "domcontentloaded", timeout: 30000 });
+  await assertScramjetLoaded();
+
+  await page.locator("#searchbar").fill(target);
+  await page.locator("#proxy-search-form").evaluate((form) => form.requestSubmit());
+  await page.waitForFunction(() => document.querySelector("#browser")?.classList.contains("visible"), { timeout: 15000 });
 
   await page.waitForFunction(() => {
-    const view = document.querySelector("#browser-view");
-    return view && !view.hidden;
-  }, { timeout: 30000 });
+    const frame = document.querySelector("#browser");
+    try {
+      const doc = frame?.contentDocument;
+      return doc?.readyState === "complete" && (
+        doc.title?.includes("Example Domain") ||
+        doc.body?.innerText?.includes("This domain is for use in documentation examples")
+      );
+    } catch {
+      return false;
+    }
+  }, { timeout: 60000 });
 
-  const frameUrl = await page.locator("#uv-frame").getAttribute("src");
-  if (!frameUrl || !frameUrl.includes("/uv/service/")) {
-    throw new Error("Proxy view opened without a valid Ultraviolet frame URL: " + frameUrl);
-  }
-
-  try {
-    await page.waitForFunction(() => {
-      const frame = document.querySelector("#uv-frame");
-      try {
-        const doc = frame?.contentDocument;
-        return doc?.readyState === "complete" && (
-          doc.title?.includes("Example Domain") ||
-          doc.body?.innerText?.includes("This domain is for use in documentation examples")
-        );
-      } catch {
-        return false;
-      }
-    }, { timeout: 15000 });
-  } catch {
-    const frameInfo = await page.locator("#uv-frame").evaluate((frame) => {
-      let text = "(cross-origin or unavailable)";
-      let html = "";
-      try {
-        text = frame.contentDocument?.body?.innerText || "(empty body)";
-        html = frame.contentDocument?.documentElement?.outerHTML?.slice(0, 2500) || "";
-      } catch (error) {
-        text = String(error);
-      }
-      return { src: frame.src, readyState: frame.contentDocument?.readyState, text, html };
-    });
-    throw new Error("Target did not render. Frame details: " + JSON.stringify(frameInfo));
-  }
-
-  console.log("Browser smoke test passed: example.com rendered through Ultraviolet.");
+  if (errors.length) throw new Error("Browser runtime errors: " + errors.join("\n"));
+  console.log("Browser smoke test passed: Scramjet 2.1.0 rendered example.com through Epoxy/Wisp.");
 } catch (error) {
-  const status = await page.locator("#uv-error").textContent().catch(() => "(status unavailable)");
-  const details = await page.locator("#uv-error-code").textContent().catch(() => "(details unavailable)");
-  console.error("Browser smoke test failed.");
+  console.error("Scramjet browser smoke test failed.");
   console.error("Page URL:", page.url());
-  console.error("Status:", status);
-  console.error("Details:", details);
-  console.error("Runtime errors:", runtimeErrors.join("\n"));
+  console.error("Status:", await page.locator("#status").textContent().catch(() => "(unavailable)"));
+  console.error("Runtime errors:", errors.join("\n"));
   console.error("Failed requests:", failedRequests.join("\n"));
   throw error;
 } finally {

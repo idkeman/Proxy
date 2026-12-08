@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: true
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Set up Node
@@ -33,20 +35,35 @@ jobs:
             @mercuryworkshop/scramjet-controller@0.1.0 \
             @mercuryworkshop/proxy-transports@1.0.2 \
             @mercuryworkshop/epoxy-transport@3.0.2
-      - name: Assemble the Scramjet-only static site
+      - name: Build and commit the pinned Scramjet runtime into the Pages source
         run: |
-          mkdir -p _site/scramjet-runtime/{scramjet,controller,epoxy}
-          rsync -a --exclude '_site' --exclude '.engine' --exclude '.git' --exclude '.github' --exclude 'node_modules' --exclude 'public' --exclude 'bare-mux' --exclude 'scramjet-engine' --exclude 'transport' --exclude 'scripts' ./ _site/
-          cp -a .engine/node_modules/@mercuryworkshop/scramjet/dist/. _site/scramjet-runtime/scramjet/
-          cp -a .engine/node_modules/@mercuryworkshop/scramjet-controller/dist/. _site/scramjet-runtime/controller/
-          cp -a .engine/node_modules/@mercuryworkshop/epoxy-transport/dist/. _site/scramjet-runtime/epoxy/
-          test -s _site/scramjet-runtime/scramjet/scramjet.js
-          test -s _site/scramjet-runtime/scramjet/scramjet.wasm
-          test -s _site/scramjet-runtime/controller/controller.api.js
-          test -s _site/scramjet-runtime/controller/controller.inject.js
+          mkdir -p scramjet-runtime/{scramjet,controller,epoxy}
+          cp -a .engine/node_modules/@mercuryworkshop/scramjet/dist/. scramjet-runtime/scramjet/
+          cp -a .engine/node_modules/@mercuryworkshop/scramjet-controller/dist/. scramjet-runtime/controller/
+          cp -a .engine/node_modules/@mercuryworkshop/epoxy-transport/dist/. scramjet-runtime/epoxy/
+          test -s scramjet-runtime/scramjet/scramjet.js
+          test -s scramjet-runtime/scramjet/scramjet.wasm
+          test -s scramjet-runtime/controller/controller.api.js
+          test -s scramjet-runtime/controller/controller.inject.js
+          test -s scramjet-runtime/controller/controller.sw.js
+          test -s scramjet-runtime/epoxy/index.mjs
+          printf 'scramjet=2.1.0\ncontroller=0.1.0\nepoxy=3.0.2\n' > scramjet-runtime/versions.txt
+          touch .nojekyll
+          git add scramjet-runtime .nojekyll
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Build Scramjet 2.1.0 runtime assets"
+            git push
+          else
+            echo "Scramjet runtime assets are already up to date."
+          fi
+      - name: Assemble the GitHub Actions Pages artifact
+        run: |
+          mkdir -p _site
+          rsync -a --exclude '_site' --exclude '.engine' --exclude '.git' --exclude '.github' --exclude 'node_modules' --exclude 'public' --exclude 'bare-mux' --exclude 'scramjet-engine' --exclude 'transport' --exclude 'scripts' --exclude 'src' --exclude 'tests' --exclude 'supabase' ./ _site/
+          test -s _site/scramjet-runtime/versions.txt
           test -s _site/scramjet-runtime/controller/controller.sw.js
-          test -s _site/scramjet-runtime/epoxy/index.mjs
-          printf 'scramjet=2.1.0\ncontroller=0.1.0\nepoxy=3.0.2\n' > _site/scramjet-runtime/versions.txt
           touch _site/.nojekyll
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

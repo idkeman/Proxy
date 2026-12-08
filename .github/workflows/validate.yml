@@ -64,7 +64,7 @@ jobs:
           test -s scramjet-runtime/controller/controller.sw.js
           test -s scramjet-runtime/epoxy/index.mjs
       - name: Install Chromium for real browser tests
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
       - name: Test local Scramjet proxy in Chromium
         run: |
           npm start > /tmp/proxy-server.log 2>&1 &

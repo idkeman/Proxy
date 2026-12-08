@@ -1,4 +1,4 @@
-name: Deploy Proxy to GitHub Pages
+name: Deploy Scramjet Proxy to GitHub Pages
 
 on:
   push:
@@ -25,30 +25,28 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - name: Install pinned Scramjet 2.x runtime packages
+          node-version: 24
+      - name: Install the matching Scramjet 2.1.0 packages
         run: |
-          npm install --prefix .engine --no-save --ignore-scripts \
-            @mercuryworkshop/scramjet@2.0.67-alpha.2 \
-            @mercuryworkshop/scramjet-controller@0.0.14 \
-            @mercuryworkshop/scramjet-utils@0.0.3 \
-            @mercuryworkshop/epoxy-transport@3.0.2 \
-            @mercuryworkshop/libcurl-transport@2.0.6
-      - name: Assemble static Pages site
+          npm install --prefix .engine --no-save --ignore-scripts --no-audit --no-fund \
+            @mercuryworkshop/scramjet@2.1.0 \
+            @mercuryworkshop/scramjet-controller@0.1.0 \
+            @mercuryworkshop/proxy-transports@1.0.2 \
+            @mercuryworkshop/epoxy-transport@3.0.2
+      - name: Assemble the Scramjet-only static site
         run: |
-          mkdir -p _site/scramjet-runtime/{scramjet,controller,utils,epoxy,libcurl}
-          rsync -a --exclude '_site' --exclude '.engine' --exclude '.git' --exclude '.github' ./ _site/
+          mkdir -p _site/scramjet-runtime/{scramjet,controller,epoxy}
+          rsync -a --exclude '_site' --exclude '.engine' --exclude '.git' --exclude '.github' --exclude 'node_modules' ./ _site/
           cp -a .engine/node_modules/@mercuryworkshop/scramjet/dist/. _site/scramjet-runtime/scramjet/
           cp -a .engine/node_modules/@mercuryworkshop/scramjet-controller/dist/. _site/scramjet-runtime/controller/
-          cp -a .engine/node_modules/@mercuryworkshop/scramjet-utils/dist/. _site/scramjet-runtime/utils/
           cp -a .engine/node_modules/@mercuryworkshop/epoxy-transport/dist/. _site/scramjet-runtime/epoxy/
-          cp -a .engine/node_modules/@mercuryworkshop/libcurl-transport/dist/. _site/scramjet-runtime/libcurl/
           test -s _site/scramjet-runtime/scramjet/scramjet.js
           test -s _site/scramjet-runtime/scramjet/scramjet.wasm
           test -s _site/scramjet-runtime/controller/controller.api.js
+          test -s _site/scramjet-runtime/controller/controller.inject.js
           test -s _site/scramjet-runtime/controller/controller.sw.js
-          test -s _site/scramjet-runtime/epoxy/index.js
-          test -s _site/scramjet-runtime/libcurl/index.js
+          test -s _site/scramjet-runtime/epoxy/index.mjs
+          printf 'scramjet=2.1.0\ncontroller=0.1.0\nepoxy=3.0.2\n' > _site/scramjet-runtime/versions.txt
           touch _site/.nojekyll
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

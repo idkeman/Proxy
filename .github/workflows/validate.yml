@@ -1,4 +1,4 @@
-name: Validate Proxy
+name: Validate Scramjet Proxy
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  syntax-and-smoke-test:
+  scramjet-validation:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -15,15 +15,14 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Install dependencies
-        run: npm install
+      - name: Install browser test dependency
+        run: npm install --no-save --no-audit --no-fund playwright
       - name: Check JavaScript syntax
         run: |
           node --check src/index.js
-          node --check public/app.js
-          node --check public/search.js
-          node --check public/register-sw.js
-          node --check public/uv/uv.config.js
+          node --check tests/browser-smoke.mjs
+          node --check tests/live-pages-smoke.mjs
+          node --check tests/wisp-smoke.mjs
       - name: Validate root frontend inline JavaScript
         run: |
           node --input-type=module <<'NODE'
@@ -33,45 +32,36 @@ jobs:
           const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
             .map((match) => match[1])
             .filter((source) => source.trim());
-          if (scripts.length === 0) {
-            throw new Error('Expected at least one inline frontend script.');
-          }
+          if (scripts.length === 0) throw new Error('Expected inline frontend scripts.');
           scripts.forEach((source, index) => {
             const file = '/tmp/proxy-inline-' + index + '.mjs';
             fs.writeFileSync(file, source);
             execFileSync(process.execPath, ['--check', file], { stdio: 'inherit' });
           });
-          console.log('All ' + scripts.length + ' root frontend inline scripts parse successfully.');
+          console.log('All ' + scripts.length + ' inline frontend scripts parse successfully.');
           NODE
-      - name: Test frontend routing behavior
-        run: node tests/frontend.test.js
-      - name: Test multi-engine compatibility guards
-        run: node tests/engine-compatibility.test.mjs
-      - name: Smoke test Supabase TCP transport
+      - name: Test frontend and Scramjet 2.1.0 wiring
+        run: |
+          node tests/frontend.test.js
+          node tests/engine-compatibility.test.mjs
+      - name: Check the deployed Wisp endpoint
         run: |
           curl --silent --show-error --fail https://dkwmkvruzebnqlmvwzhy.supabase.co/functions/v1/proxy-wisp/healthz | grep -q '"status":"ok"'
           curl --silent --show-error --fail 'https://dkwmkvruzebnqlmvwzhy.supabase.co/functions/v1/proxy-wisp/healthz?tcp=1' | grep -q '"outboundTcp":true'
           node tests/wisp-smoke.mjs
-      - name: Install Chromium for real browser test
-        run: |
-          npm install --no-save playwright
-          npx playwright install --with-deps chromium
-      - name: Smoke test the server and actual browser
+      - name: Install Chromium for real browser tests
+        run: npx playwright install --with-deps chromium
+      - name: Test local Scramjet proxy in Chromium
         run: |
           npm start > /tmp/proxy-server.log 2>&1 &
           SERVER_PID=$!
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 30); do
-            if curl --silent --fail http://127.0.0.1:8080/healthz > /tmp/proxy-health.json; then
-              break
-            fi
+            if curl --silent --fail http://127.0.0.1:8080/ > /dev/null; then break; fi
             sleep 1
           done
-          grep -q '"status":"ok"' /tmp/proxy-health.json
-          curl --silent --fail http://127.0.0.1:8080/ | grep -qi 'PROXY'
-          curl --silent --fail http://127.0.0.1:8080/uv/uv.bundle.js > /dev/null
-          curl --silent --fail http://127.0.0.1:8080/baremux/index.js > /dev/null
-          curl --silent --fail http://127.0.0.1:8080/epoxy/index.mjs > /dev/null
+          curl --silent --fail http://127.0.0.1:8080/ | grep -qi 'Scramjet'
+          curl --silent --fail http://127.0.0.1:8080/sw.js | grep -q 'controller.sw.js'
           node tests/browser-smoke.mjs
-      - name: Troubleshoot the deployed GitHub Pages site in Chromium
+      - name: Verify deployed GitHub Pages Scramjet proxy in Chromium
         run: node tests/live-pages-smoke.mjs

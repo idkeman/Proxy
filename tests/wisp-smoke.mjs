@@ -1,74 +1,96 @@
 import assert from "node:assert/strict";
-import WebSocket from "ws";
 
 const endpoint = "wss://dkwmkvruzebnqlmvwzhy.supabase.co/functions/v1/proxy-wisp/";
 const ws = new WebSocket(endpoint);
-ws.binaryType = "nodebuffer";
+ws.binaryType = "arraybuffer";
 
 const timeout = setTimeout(() => {
   console.error("Timed out waiting for Wisp TCP response");
-  ws.terminate();
+  ws.close();
   process.exitCode = 1;
 }, 20000);
 
 let connected = false;
 let succeeded = false;
-let response = Buffer.alloc(0);
-ws.on("open", () => console.log("Wisp WebSocket connected."));
-ws.on("error", (error) => {
-  console.error("Wisp WebSocket error:", error.message);
+let response = new Uint8Array(0);
+
+ws.addEventListener("open", () => console.log("Wisp WebSocket connected."));
+ws.addEventListener("error", () => {
+  console.error("Wisp WebSocket connection failed.");
   clearTimeout(timeout);
   process.exitCode = 1;
 });
-ws.on("message", (raw) => {
-  const packet = Buffer.from(raw);
+ws.addEventListener("close", () => {
+  if (!succeeded && process.exitCode !== 1) {
+    clearTimeout(timeout);
+    console.error("Wisp WebSocket closed before the TCP smoke test completed.");
+    process.exitCode = 1;
+  }
+});
+ws.addEventListener("message", (event) => {
+  const packet = new Uint8Array(event.data);
   if (packet.length < 5) return;
-  const type = packet.readUInt8(0);
-  const streamId = packet.readUInt32LE(1);
+  const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength);
+  const type = view.getUint8(0);
+  const streamId = view.getUint32(1, true);
   if (succeeded) return;
+
   if (type === 3 && streamId === 0 && !connected) {
     connected = true;
-    const hostname = Buffer.from("example.com");
-    const payload = Buffer.alloc(3 + hostname.length);
-    payload.writeUInt8(1, 0);
-    payload.writeUInt16LE(80, 1);
-    hostname.copy(payload, 3);
-    const header = Buffer.alloc(5);
-    header.writeUInt8(1, 0);
-    header.writeUInt32LE(1, 1);
-    ws.send(Buffer.concat([header, payload]));
+    const hostname = new TextEncoder().encode("example.com");
+    const payload = new Uint8Array(3 + hostname.length);
+    const payloadView = new DataView(payload.buffer);
+    payloadView.setUint8(0, 1);
+    payloadView.setUint16(1, 80, true);
+    payload.set(hostname, 3);
+    const header = new Uint8Array(5);
+    const headerView = new DataView(header.buffer);
+    headerView.setUint8(0, 1);
+    headerView.setUint32(1, 1, true);
+    ws.send(concat(header, payload));
+
     setTimeout(() => {
-      const request = Buffer.from("GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n");
-      const dataHeader = Buffer.alloc(5);
-      dataHeader.writeUInt8(2, 0);
-      dataHeader.writeUInt32LE(1, 1);
-      ws.send(Buffer.concat([dataHeader, request]));
+      const request = new TextEncoder().encode("GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n");
+      const dataHeader = new Uint8Array(5);
+      const dataView = new DataView(dataHeader.buffer);
+      dataView.setUint8(0, 2);
+      dataView.setUint32(1, 1, true);
+      ws.send(concat(dataHeader, request));
     }, 250);
     return;
   }
+
   if (streamId === 1 && type === 4) {
-    if (succeeded) return;
-    console.error("Wisp TCP connect was rejected.");
     clearTimeout(timeout);
+    console.error("Wisp TCP connect was rejected.");
     ws.close();
     process.exitCode = 1;
     return;
   }
+
   if (streamId === 1 && type === 2) {
-    response = Buffer.concat([response, packet.subarray(5)]);
-    if (response.includes(Buffer.from("HTTP/1."))) {
+    response = concat(response, packet.subarray(5));
+    const text = new TextDecoder("latin1").decode(response);
+    if (text.includes("HTTP/1.")) {
       try {
-        assert.match(response.toString("latin1"), /HTTP\/1\.[01] \d{3}/);
+        assert.match(text, /HTTP\/1\.[01] \d{3}/);
         succeeded = true;
-        console.log("Wisp TCP smoke test passed:", response.toString("latin1").split("\r\n")[0]);
+        console.log("Wisp TCP smoke test passed:", text.split("\r\n")[0]);
         clearTimeout(timeout);
         ws.close();
       } catch (error) {
         console.error(error);
         clearTimeout(timeout);
         process.exitCode = 1;
-        ws.terminate();
+        ws.close();
       }
     }
   }
 });
+
+function concat(a, b) {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a);
+  out.set(b, a.length);
+  return out;
+}

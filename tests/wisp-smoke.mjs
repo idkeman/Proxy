@@ -5,14 +5,22 @@ const ws = new WebSocket(endpoint);
 ws.binaryType = "arraybuffer";
 
 const timeout = setTimeout(() => {
-  console.error("Timed out waiting for Wisp TCP response");
+  console.error("Timed out waiting for Wisp ordered TCP response and flow-control credit");
   ws.close();
   process.exitCode = 1;
-}, 20000);
+}, 25000);
 
-let connected = false;
+let handshakeComplete = false;
+let flowControlReceived = false;
 let succeeded = false;
 let response = new Uint8Array(0);
+const request = new TextEncoder().encode(
+  "GET / HTTP/1.1\r\nHost: example.com\r\nX-Flow-Test: " +
+  "a".repeat(220) +
+  "\r\nConnection: close\r\n\r\n"
+);
+const firstWindow = 127;
+let nextByte = 0;
 
 ws.addEventListener("open", () => console.log("Wisp WebSocket connected."));
 ws.addEventListener("error", () => {
@@ -23,7 +31,7 @@ ws.addEventListener("error", () => {
 ws.addEventListener("close", () => {
   if (!succeeded && process.exitCode !== 1) {
     clearTimeout(timeout);
-    console.error("Wisp WebSocket closed before the TCP smoke test completed.");
+    console.error("Wisp WebSocket closed before the ordered TCP smoke test completed.");
     process.exitCode = 1;
   }
 });
@@ -33,49 +41,57 @@ ws.addEventListener("message", (event) => {
   const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength);
   const type = view.getUint8(0);
   const streamId = view.getUint32(1, true);
+
   if (succeeded) return;
 
-  if (type === 3 && streamId === 0 && !connected) {
-    connected = true;
+  if (type === 3 && streamId === 0 && !handshakeComplete) {
+    handshakeComplete = true;
     const hostname = new TextEncoder().encode("example.com");
     const payload = new Uint8Array(3 + hostname.length);
     const payloadView = new DataView(payload.buffer);
     payloadView.setUint8(0, 1);
     payloadView.setUint16(1, 80, true);
     payload.set(hostname, 3);
-    const header = new Uint8Array(5);
-    const headerView = new DataView(header.buffer);
-    headerView.setUint8(0, 1);
-    headerView.setUint32(1, 1, true);
-    ws.send(concat(header, payload));
+    ws.send(makeFrame(1, 1, payload));
 
-    setTimeout(() => {
-      const request = new TextEncoder().encode("GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n");
-      const dataHeader = new Uint8Array(5);
-      const dataView = new DataView(dataHeader.buffer);
-      dataView.setUint8(0, 2);
-      dataView.setUint32(1, 1, true);
-      ws.send(concat(dataHeader, request));
-    }, 250);
+    // Send exactly the advertised initial window, one byte per packet.
+    // Splitting the HTTP request this way verifies FIFO ordering through the
+    // relay's asynchronous TCP connection setup and serialized write queue.
+    for (let i = 0; i < firstWindow && nextByte < request.length; i++, nextByte++) {
+      ws.send(makeFrame(2, 1, request.subarray(nextByte, nextByte + 1)));
+    }
     return;
   }
 
-  if (streamId === 1 && type === 4) {
+  if (type === 4 && streamId === 1) {
     clearTimeout(timeout);
-    console.error("Wisp TCP connect was rejected.");
+    console.error("Wisp TCP connect or stream was rejected.");
     ws.close();
     process.exitCode = 1;
     return;
   }
 
-  if (streamId === 1 && type === 2) {
+  if (type === 3 && streamId === 1 && !flowControlReceived) {
+    flowControlReceived = true;
+    // The relay must replenish the stream's credit after consuming the first
+    // 127 packets. Send the rest only after receiving that credit.
+    while (nextByte < request.length) {
+      ws.send(makeFrame(2, 1, request.subarray(nextByte, nextByte + 1)));
+      nextByte++;
+    }
+    return;
+  }
+
+  if (type === 2 && streamId === 1) {
     response = concat(response, packet.subarray(5));
     const text = new TextDecoder("latin1").decode(response);
     if (text.includes("HTTP/1.")) {
       try {
         assert.match(text, /HTTP\/1\.[01] \d{3}/);
+        assert.equal(flowControlReceived, true, "relay must replenish flow-control credit");
+        assert.equal(nextByte, request.length, "all request bytes must be sent in order");
         succeeded = true;
-        console.log("Wisp TCP smoke test passed:", text.split("\r\n")[0]);
+        console.log("Wisp ordered TCP + flow-control smoke test passed:", text.split("\r\n")[0]);
         clearTimeout(timeout);
         ws.close();
       } catch (error) {
@@ -87,6 +103,15 @@ ws.addEventListener("message", (event) => {
     }
   }
 });
+
+function makeFrame(type, id, payload = new Uint8Array()) {
+  const out = new Uint8Array(5 + payload.length);
+  const view = new DataView(out.buffer);
+  view.setUint8(0, type);
+  view.setUint32(1, id, true);
+  out.set(payload, 5);
+  return out;
+}
 
 function concat(a, b) {
   const out = new Uint8Array(a.length + b.length);

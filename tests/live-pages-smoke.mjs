@@ -231,6 +231,7 @@ try {
   });
   await page.waitForTimeout(1500);
   const launcher = page.frameLocator("#browser").locator("#playGame .playBT");
+  await launcher.scrollIntoViewIfNeeded({timeout:5000}).catch(() => {});
   await launcher.hover({timeout:5000}).catch(() => {});
   const overlayOnHover = await page.locator("#browser").evaluate((frame) => {
     const doc = frame.contentDocument;

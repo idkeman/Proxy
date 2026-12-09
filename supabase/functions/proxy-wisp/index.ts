@@ -142,7 +142,7 @@ Deno.serve((req: Request) => {
     pendingBytes: number;
     writeChain: Promise<void>;
   }>();
-  const MAX_STREAMS = 64;
+  const MAX_STREAMS = 192;
   const MAX_TOTAL_QUEUED_BYTES = 8 * 1024 * 1024;
   const OUTBOUND_HIGH_WATER_BYTES = 512 * 1024;
   let queuedBytesTotal = 0;
@@ -250,9 +250,13 @@ Deno.serve((req: Request) => {
       // Permit standard HTTP(S) and widely used alternate HTTP/WebSocket
       // ports used by game backends. Public-IP validation still applies.
       const allowedWebPorts = new Set([
+        // Standard web traffic.
         80, 443,
+        // Common alternate HTTP/HTTPS ports used by CDNs and game hosts.
         2052, 2053, 2082, 2083, 2086, 2087, 2095, 2096,
-        8080, 8081, 8443, 8880, 8888
+        3000, 3001, 3002, 4000, 5000, 5173, 7000, 7001,
+        8000, 8001, 8080, 8081, 8088, 8443, 8880, 8888,
+        9000, 9001, 9443, 10000
       ]);
       if (streamType !== 1 || !allowedWebPorts.has(port)) {
         void sendFrame(makeClose(frame.streamID, 1)).catch(() => {});

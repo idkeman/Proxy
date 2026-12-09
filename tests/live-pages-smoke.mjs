@@ -109,6 +109,63 @@ try {
 
   if (runtimeErrors.length) throw new Error("Runtime errors: " + runtimeErrors.join("\n"));
   console.log("LIVE TEST PASSED: Scramjet 2.1.0 rendered example.com through the deployed Epoxy/Wisp transport.");
+
+  // Exercise a real game portal through the same deployed proxy, not just
+  // a static text page. Record its nested player frames and loading state.
+  const snokidoTarget = "https://www.snokido.com/game/fnf-nocturnal-protocol";
+  await page.locator("#searchbar").fill(snokidoTarget);
+  await page.locator("#proxy-search-form").evaluate((form) => form.requestSubmit());
+  await page.waitForFunction(() => {
+    const frame = document.querySelector("#browser");
+    try {
+      const doc = frame?.contentDocument;
+      return doc?.readyState === "complete" &&
+        (doc.title?.toLowerCase().includes("nocturnal protocol") ||
+         doc.body?.innerText?.toLowerCase().includes("nocturnal protocol"));
+    } catch { return false; }
+  }, { timeout: 90000 });
+
+  const portalState = await page.locator("#browser").evaluate((frame) => {
+    const doc = frame.contentDocument;
+    return {
+      title: doc?.title || "",
+      body: (doc?.body?.innerText || "").slice(0, 900),
+      frames: [...(doc?.querySelectorAll("iframe") || [])].map((child) => ({
+        id: child.id, name: child.name, title: child.title,
+        src: child.getAttribute("src"),
+        sandbox: child.getAttribute("sandbox"),
+        allow: child.getAttribute("allow")
+      })),
+      canvases: doc?.querySelectorAll("canvas").length || 0,
+      scripts: [...(doc?.scripts || [])].map((script) => script.src).filter(Boolean).slice(0, 20)
+    };
+  });
+  console.log("SNOKIDO PORTAL DIAGNOSTICS", JSON.stringify(portalState));
+
+  // Try the portal's explicit Play control when present, then observe
+  // whether the nested game frame appears. A missing player is reported
+  // with the portal DOM snapshot above rather than silently called a pass.
+  const snokidoFrame = page.frameLocator("#browser");
+  const playNow = snokidoFrame.getByText("Play Now", { exact: false }).first();
+  if (await playNow.count().catch(() => 0)) {
+    await playNow.click({ timeout: 5000 }).catch(() => {});
+  }
+  await page.waitForTimeout(12000);
+  const gameState = await page.locator("#browser").evaluate((frame) => {
+    const doc = frame.contentDocument;
+    return {
+      title: doc?.title || "",
+      body: (doc?.body?.innerText || "").slice(0, 1200),
+      frames: [...(doc?.querySelectorAll("iframe") || [])].map((child) => ({
+        id: child.id, name: child.name, title: child.title,
+        src: child.getAttribute("src"),
+        currentSrc: child.src,
+        readyState: (() => { try { return child.contentDocument?.readyState || "cross-origin"; } catch { return "cross-origin"; } })()
+      })),
+      canvases: doc?.querySelectorAll("canvas").length || 0
+    };
+  });
+  console.log("SNOKIDO GAME START DIAGNOSTICS", JSON.stringify(gameState));
   await page.close();
 } catch (error) {
   console.error("LIVE SCRAMJET TEST FAILED:", error.stack || error.message);

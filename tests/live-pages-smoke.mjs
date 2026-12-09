@@ -32,6 +32,8 @@ async function assertScramjetReady(page) {
     core: window.$scramjet?.versionInfo?.version,
     controller: window.$scramjetController?.versionInfo?.version,
     workerControlled: Boolean(navigator.serviceWorker.controller),
+    crossOriginIsolated,
+    sharedArrayBuffer: typeof SharedArrayBuffer === "function",
     activeTransport: document.documentElement.getAttribute("data-active-transport"),
     activeTransportDetails: document.documentElement.getAttribute("data-active-transport-raw")
   }));
@@ -40,6 +42,9 @@ async function assertScramjetReady(page) {
   if (state.core !== "2.1.0") throw new Error("Deployed core is not Scramjet 2.1.0: " + state.core);
   if (state.controller !== "0.1.0") throw new Error("Deployed controller is not 0.1.0: " + state.controller);
   if (!state.workerControlled) throw new Error("The deployed Scramjet service worker did not take control.");
+  if (!state.crossOriginIsolated || !state.sharedArrayBuffer) {
+    throw new Error("The proxy shell is not cross-origin isolated; SharedArrayBuffer is unavailable: " + JSON.stringify(state));
+  }
   if (state.activeTransport !== "epoxy") throw new Error("The deployed page did not verify Epoxy as the active transport: " + state.activeTransport);
   if (!state.activeTransportDetails?.includes("wss://")) throw new Error("The deployed page did not report its active secure Wisp endpoint.");
 }

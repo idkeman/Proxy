@@ -28,13 +28,18 @@ async function assertScramjetLoaded() {
     status: document.querySelector("#status")?.textContent?.trim(),
     core: window.$scramjet?.versionInfo?.version,
     controller: window.$scramjetController?.versionInfo?.version,
-    workerControlled: Boolean(navigator.serviceWorker.controller)
+    workerControlled: Boolean(navigator.serviceWorker.controller),
+    crossOriginIsolated,
+    sharedArrayBuffer: typeof SharedArrayBuffer === "function"
   }));
 
   if (state.status !== "Ready") throw new Error("Scramjet did not initialize: " + JSON.stringify(state));
   if (state.core !== "2.1.0") throw new Error("Expected Scramjet 2.1.0, got " + state.core);
   if (state.controller !== "0.1.0") throw new Error("Expected controller 0.1.0, got " + state.controller);
   if (!state.workerControlled) throw new Error("The Scramjet service worker did not take control.");
+  if (!state.crossOriginIsolated || !state.sharedArrayBuffer) {
+    throw new Error("The proxy shell is not cross-origin isolated; SharedArrayBuffer is unavailable: " + JSON.stringify(state));
+  }
 }
 
 try {

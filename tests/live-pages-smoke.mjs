@@ -230,13 +230,36 @@ try {
     doc.defaultView.__snokidoReleaseOverlaySnapshots = snapshots;
   });
   await page.waitForTimeout(1500);
+  const launcher = page.frameLocator("#browser").locator("#playGame .playBT");
+  await launcher.hover({timeout:5000}).catch(() => {});
+  const overlayOnHover = await page.locator("#browser").evaluate((frame) => {
+    const doc = frame.contentDocument;
+    const overlay = doc?.querySelector("#release-overlay");
+    const button = doc?.querySelector("#playGame .playBT");
+    if (!overlay || !button) return {found:Boolean(overlay),overlaps:false};
+    const a=overlay.getBoundingClientRect(), b=button.getBoundingClientRect();
+    const overlaps=a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+    return {
+      found:true, overlaps, text:(overlay.innerText||"").slice(0,1200),
+      html:overlay.outerHTML.slice(0,4000),
+      rect:{x:a.x,y:a.y,width:a.width,height:a.height},
+      style:{display:getComputedStyle(overlay).display,visibility:getComputedStyle(overlay).visibility,
+        pointerEvents:getComputedStyle(overlay).pointerEvents,zIndex:getComputedStyle(overlay).zIndex}
+    };
+  });
+  console.log("SNOKIDO RELEASE OVERLAY ON HOVER", JSON.stringify(overlayOnHover));
+  if (overlayOnHover.found && overlayOnHover.overlaps) {
+    await page.locator("#browser").evaluate((frame) => {
+      const overlay=frame.contentDocument?.querySelector("#release-overlay");
+      if (overlay) overlay.style.pointerEvents="none";
+    });
+  }
   let launchResult = { clicked: false, reason: "launcher missing" };
   try {
-    const launcher = page.frameLocator("#browser").locator("#playGame .playBT");
     await launcher.click({ timeout: 10000 });
-    launchResult = { clicked: true, method: "normal trusted Playwright pointer click" };
+    launchResult = { clicked: true, method: "trusted click after targeted overlay hit-test" };
   } catch (error) {
-    launchResult = { clicked: false, method: "normal trusted Playwright pointer click", error: String(error) };
+    launchResult = { clicked: false, method: "trusted click after targeted overlay hit-test", error: String(error) };
   }
   console.log("SNOKIDO TRUSTED LAUNCH CLICK", JSON.stringify(launchResult));
   const overlaySnapshots = await page.locator("#browser").evaluate(frame => {

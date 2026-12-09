@@ -186,14 +186,6 @@ try {
     };
   });
   console.log("SNOKIDO LAUNCHER PROBE", JSON.stringify(launcherProbe));
-  await page.locator("#browser").evaluate((frame) => {
-    const doc=frame.contentDocument;
-    if (!doc) return;
-    const style=doc.createElement("style");
-    style.id="proxy-test-snokido-release-overlay";
-    style.textContent="#release-overlay { pointer-events: none !important; }";
-    (doc.head||doc.documentElement).appendChild(style);
-  });
   const releaseOverlayProbe = await page.locator("#browser").evaluate((frame) => {
     const doc = frame.contentDocument;
     const el = doc?.querySelector("#release-overlay");

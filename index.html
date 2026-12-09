@@ -5,10 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Proxy</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://dkwmkvruzebnqlmvwzhy.supabase.co" crossorigin />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet" />
-    <script src="./scramjet-runtime/scramjet/scramjet.js?v=2.1.0"></script>
-    <script src="./scramjet-runtime/controller/controller.api.js?v=2.1.0"></script>
+    <script defer src="./scramjet-runtime/scramjet/scramjet.js?v=2.1.0"></script>
+    <script defer src="./scramjet-runtime/controller/controller.api.js?v=2.1.0"></script>
     <style>
       *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
       html, body { height: 100%; overflow: hidden; background: #000; font-family: 'Roboto', sans-serif; color: #fff; }
@@ -819,14 +820,21 @@
 
       const BASE = new URL('./', document.baseURI).pathname
       let DEFAULT_WISP = 'wss://dkwmkvruzebnqlmvwzhy.supabase.co/functions/v1/proxy-wisp/'
+      let FORK_WISP_URLS = []
+      let activeWispUrl = ''
+      let lastDestinationUrl = ''
+      let relayMonitorTimer = null
+      let relayFailures = 0
+      let relaySwitching = false
 
       // Fetch the WISP endpoint from wisp.txt so forks can change their
       // transport endpoint without changing the proxy implementation.
       async function loadForkDefaults() {
         try {
           const wispText = await fetch(BASE + 'wisp.txt').then(r => r.text())
-          const match = wispText.match(/WISP URL:\s*(\S+)/i)
-          if (match && match[1]) DEFAULT_WISP = match[1].trim()
+          const matches = [...wispText.matchAll(/^\s*WISP URL:\s*(\S+)/gim)]
+          FORK_WISP_URLS = matches.map(match => match[1].trim())
+          if (FORK_WISP_URLS.length) DEFAULT_WISP = FORK_WISP_URLS[0]
         } catch (e) {
           console.warn('[Scramjet STATIC] Could not load wisp.txt, using built-in default:', e)
         }
@@ -842,7 +850,20 @@
           throw new Error('Scramjet Epoxy transport module did not export its transport class.');
         }
         const transport = new EpoxyTransportClass({ wisp: wispUrl });
-        await transport.init();
+        let timeoutId;
+        try {
+          await Promise.race([
+            transport.init(),
+            new Promise((_, reject) => {
+              timeoutId = setTimeout(() => reject(new Error('Wisp connection timed out after 10 seconds.')), 10000)
+            })
+          ])
+        } catch (error) {
+          try { transport.close?.() } catch {}
+          throw error
+        } finally {
+          clearTimeout(timeoutId)
+        }
         if (!transport.ready) throw new Error('Epoxy/Wisp transport did not become ready.');
         return transport;
       }
@@ -858,7 +879,7 @@
 
       function getWispCandidates() {
         const requested = new URLSearchParams(location.search).get('wisp');
-        const candidates = [requested, getSavedWisp(), DEFAULT_WISP];
+        const candidates = [requested, getSavedWisp(), ...FORK_WISP_URLS, DEFAULT_WISP];
         const normalized = [];
         for (const candidate of candidates) {
           if (!candidate) continue;
@@ -879,6 +900,84 @@
           console.warn('[Scramjet STATIC] Could not persist WISP choice:', e)
         }
       }
+
+      function readRelayHealth() {
+        try {
+          const parsed = JSON.parse(localStorage.getItem('fish-wisp-health') || '{}')
+          return parsed && typeof parsed === 'object' ? parsed : {}
+        } catch {
+          return {}
+        }
+      }
+
+      function saveRelayHealth(url, values) {
+        try {
+          const health = readRelayHealth()
+          health[url] = { ...(health[url] || {}), ...values }
+          localStorage.setItem('fish-wisp-health', JSON.stringify(health))
+        } catch (error) {
+          console.warn('[Scramjet] Could not save relay health:', error)
+        }
+      }
+
+      async function probeWispRelay(url, timeoutMs = 4500) {
+        const started = performance.now()
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), timeoutMs)
+        try {
+          const endpoint = new URL('healthz?tcp=1', url)
+          endpoint.protocol = endpoint.protocol === 'wss:' ? 'https:' : 'http:'
+          const response = await fetch(endpoint.href, {
+            cache: 'no-store',
+            headers: { Accept: 'application/json' },
+            signal: controller.signal
+          })
+          const result = await response.json()
+          const latencyMs = Math.round(performance.now() - started)
+          return {
+            healthy: response.ok && result.status === 'ok' && result.outboundTcp === true,
+            latencyMs,
+            error: response.ok ? '' : 'Health check returned HTTP ' + response.status
+          }
+        } catch (error) {
+          return {
+            healthy: false,
+            latencyMs: Math.round(performance.now() - started),
+            error: error?.message || String(error)
+          }
+        } finally {
+          clearTimeout(timer)
+        }
+      }
+
+      async function rankWispCandidates(candidates) {
+        const previous = readRelayHealth()
+        const checked = await Promise.all(candidates.map(async (url, index) => {
+          const result = await probeWispRelay(url)
+          if (result.healthy) {
+            saveRelayHealth(url, {
+              lastSuccessAt: Date.now(),
+              lastLatencyMs: result.latencyMs,
+              lastError: ''
+            })
+          } else {
+            saveRelayHealth(url, {
+              lastFailureAt: Date.now(),
+              lastError: result.error || 'Relay health check failed'
+            })
+          }
+          return { url, index, ...result }
+        }))
+        checked.sort((a, b) => {
+          if (a.healthy !== b.healthy) return a.healthy ? -1 : 1
+          if (a.healthy && b.healthy) return a.latencyMs - b.latencyMs
+          const aLast = previous[a.url]?.lastSuccessAt || 0
+          const bLast = previous[b.url]?.lastSuccessAt || 0
+          return bLast - aLast || a.index - b.index
+        })
+        return checked.map(item => item.url)
+      }
+
 
       function showToast() {
         clearTimeout(showToast._hideTimer)
@@ -923,6 +1022,8 @@
           const transport = await createEpoxyTransport(normalizedUrl);
           controller.setTransport(transport);
           await verifyActiveTransport(transport, normalizedUrl);
+          activeWispUrl = normalizedUrl;
+          relayFailures = 0;
           if (persist) saveWisp(normalizedUrl);
           wispInput.value = normalizedUrl;
           wispToast.textContent = 'WISP server updated and verified!';
@@ -964,6 +1065,10 @@
 
       function showHome() {
         browsing = false
+        if (relayMonitorTimer) {
+          clearInterval(relayMonitorTimer)
+          relayMonitorTimer = null
+        }
         home.classList.remove('hidden')
         frame.classList.remove('visible')
         fabBar.classList.remove('visible')
@@ -974,6 +1079,8 @@
       }
 
       function showBrowser(destinationUrl) {
+        lastDestinationUrl = destinationUrl
+        startRelayMonitor()
         startLoadBar();
         if (!scramjetFrame) { status.textContent = 'The proxy controller is not ready yet.'; return; }
         Promise.resolve(scramjetFrame.go(destinationUrl)).catch(err => {
@@ -1229,16 +1336,28 @@
         status.textContent = 'Loading Scramjet 2.x configuration…';
         await loadForkDefaults();
         const wispCandidates = getWispCandidates();
+        status.textContent = 'Checking configured Wisp relays…';
+        const rankedWispCandidates = await rankWispCandidates(wispCandidates);
         let WISP = '';
         let transport = null;
         const wispFailures = [];
-        for (const candidate of wispCandidates) {
+        for (const candidate of rankedWispCandidates) {
+          const started = performance.now();
           try {
             status.textContent = 'Connecting to Wisp relay…';
             transport = await createEpoxyTransport(candidate);
             WISP = candidate;
+            saveRelayHealth(candidate, {
+              lastSuccessAt: Date.now(),
+              lastLatencyMs: Math.round(performance.now() - started),
+              lastError: ''
+            });
             break;
           } catch (error) {
+            saveRelayHealth(candidate, {
+              lastFailureAt: Date.now(),
+              lastError: error?.message || String(error)
+            });
             wispFailures.push(candidate + ': ' + (error?.message || String(error)));
             console.warn('[Scramjet STATIC] Wisp relay failed; trying the next configured endpoint.', candidate, error);
           }
@@ -1247,6 +1366,7 @@
           throw new Error('No configured Wisp relay could be initialized. ' + wispFailures.join(' | '));
         }
         wispInput.value = WISP;
+        activeWispUrl = WISP;
         if (!new URLSearchParams(location.search).has('wisp') && WISP !== getSavedWisp()) saveWisp(WISP);
         status.textContent = 'Loading Scramjet 2.1.0…';
         const registration = await navigator.serviceWorker.register(BASE + 'sw.js?v=2.1.0', { scope: BASE, updateViaCache: 'none' });
@@ -1297,7 +1417,14 @@
           config: runtimeConfig
         });
         await controller.wait();
-        scramjetFrame = controller.createFrame(frame);
+        const utilsModule = await import(BASE + 'scramjet-runtime/utils/scramjet-utils.mjs');
+        if (typeof utilsModule.HttpCachePlugin !== 'function') {
+          throw new Error('Scramjet HTTP cache plugin failed to load.');
+        }
+        const httpCachePlugin = new utilsModule.HttpCachePlugin();
+        scramjetFrame = controller.createFrame(frame, {
+          plugins: [httpCachePlugin]
+        });
         await verifyActiveTransport(transport, WISP);
 
         history.replaceState({ home: true }, '')

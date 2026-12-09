@@ -33,6 +33,28 @@ function isPublicIPv4(ip: string) {
     (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
     (a === 203 && b === 0 && c === 113));
 }
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: number | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+      })
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+async function connectWithTimeout(hostname: string, port: number) {
+  const connecting = Deno.connect({ hostname, port });
+  try {
+    return await withTimeout(connecting, 10000, 'TCP connection timed out');
+  } catch (error) {
+    void connecting.then(conn => conn.close()).catch(() => {});
+    throw error;
+  }
+}
 async function resolvePublicIPv4(host: string) {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
     const parts = host.split(".");
@@ -53,7 +75,11 @@ async function resolvePublicIPv4(host: string) {
       normalizedHost.endsWith(".local") || normalizedHost.endsWith(".internal")) {
     throw new Error("Invalid or local hostname blocked");
   }
-  const answers = await Deno.resolveDns(normalizedHost, "A");
+  const answers = await withTimeout(
+    Deno.resolveDns(normalizedHost, "A"),
+    8000,
+    'DNS lookup timed out'
+  );
   const ip = answers.find(isPublicIPv4);
   if (!ip) throw new Error("No public IPv4 address available");
   return ip;
@@ -69,20 +95,39 @@ async function writeAll(conn: Deno.Conn, bytes: Uint8Array) {
 
 Deno.serve((req: Request) => {
   const url = new URL(req.url);
+  const healthHeaders = {
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "GET, HEAD, OPTIONS",
+    "access-control-allow-headers": "content-type",
+    "cache-control": "no-store"
+  };
+  if (req.method === "OPTIONS" && url.pathname.endsWith("/healthz")) {
+    return new Response(null, { status: 204, headers: healthHeaders });
+  }
   if (url.pathname.endsWith("/healthz")) {
     if (url.searchParams.get("tcp") === "1") {
       return (async () => {
+        const started = performance.now();
         try {
           const ip = await resolvePublicIPv4("example.com");
-          const conn = await Deno.connect({ hostname: ip, port: 80 });
+          const conn = await connectWithTimeout(ip, 80);
           conn.close();
-          return Response.json({ status: "ok", outboundTcp: true });
+          return Response.json({
+            status: "ok",
+            outboundTcp: true,
+            latencyMs: Math.round(performance.now() - started)
+          }, { headers: healthHeaders });
         } catch (error) {
-          return Response.json({ status: "degraded", outboundTcp: false, error: String(error) }, { status: 503 });
+          return Response.json({
+            status: "degraded",
+            outboundTcp: false,
+            latencyMs: Math.round(performance.now() - started),
+            error: String(error)
+          }, { status: 503, headers: healthHeaders });
         }
       })();
     }
-    return Response.json({ status: "ok", transport: "wisp-tcp" });
+    return Response.json({ status: "ok", transport: "wisp-tcp" }, { headers: healthHeaders });
   }
   if (!(req.headers.get("upgrade") || "").toLowerCase().includes("websocket")) {
     return new Response("Wisp WebSocket endpoint", { status: 426, headers: { "Upgrade": "websocket" } });
@@ -97,7 +142,42 @@ Deno.serve((req: Request) => {
     pendingBytes: number;
     writeChain: Promise<void>;
   }>();
+  const MAX_STREAMS = 64;
+  const MAX_TOTAL_QUEUED_BYTES = 8 * 1024 * 1024;
+  const OUTBOUND_HIGH_WATER_BYTES = 512 * 1024;
+  let queuedBytesTotal = 0;
+  let outboundChain = Promise.resolve();
   let shuttingDown = false;
+
+  // Supabase requires an unresolved waitUntil promise for the lifetime of an
+  // upgraded WebSocket, otherwise an Edge Function worker may be retired early.
+  let resolveSocketClosed!: () => void;
+  const socketClosed = new Promise<void>(resolve => {
+    resolveSocketClosed = resolve;
+  });
+  (globalThis as any).EdgeRuntime?.waitUntil?.(socketClosed);
+
+  function sendFrame(frame: Uint8Array): Promise<void> {
+    const send = outboundChain.then(async () => {
+      while (
+        ws.readyState === WebSocket.OPEN &&
+        ws.bufferedAmount > OUTBOUND_HIGH_WATER_BYTES
+      ) {
+        await new Promise(resolve => setTimeout(resolve, 8));
+      }
+      if (ws.readyState !== WebSocket.OPEN) {
+        throw new Error("Wisp WebSocket is no longer open");
+      }
+      ws.send(frame);
+    });
+    outboundChain = send.catch(error => {
+      console.error("Wisp outbound queue failed:", String(error));
+      if (ws.readyState === WebSocket.OPEN) {
+        try { ws.close(1013, "Wisp outbound queue overloaded"); } catch {}
+      }
+    });
+    return send;
+  }
 
   const closeStream = (id: number, reason = 2, notify = true) => {
     const stream = connections.get(id);
@@ -105,10 +185,11 @@ Deno.serve((req: Request) => {
     connections.delete(id);
     stream.closed = true;
     stream.pending.length = 0;
+    queuedBytesTotal = Math.max(0, queuedBytesTotal - stream.pendingBytes);
     stream.pendingBytes = 0;
     try { stream.conn?.close(); } catch {}
     if (notify && ws.readyState === WebSocket.OPEN) {
-      try { ws.send(makeClose(id, reason)); } catch {}
+      void sendFrame(makeClose(id, reason)).catch(() => {});
     }
   };
 
@@ -123,11 +204,15 @@ Deno.serve((req: Request) => {
     stream.writeChain = stream.writeChain.then(async () => {
       if (stream.closed || !stream.conn) return;
       await writeAll(stream.conn, payload);
-      stream.pendingBytes -= payload.byteLength;
+      if (stream.closed) return;
+      stream.pendingBytes = Math.max(0, stream.pendingBytes - payload.byteLength);
+      queuedBytesTotal = Math.max(0, queuedBytesTotal - payload.byteLength);
       stream.writes++;
       if (stream.writes >= 127) {
         stream.writes = 0;
-        if (ws.readyState === WebSocket.OPEN) ws.send(makeContinue(id, 127));
+        if (ws.readyState === WebSocket.OPEN) {
+          void sendFrame(makeContinue(id, 127)).catch(() => {});
+        }
       }
     }).catch((error) => {
       console.error("TCP write failed:", String(error));
@@ -136,7 +221,9 @@ Deno.serve((req: Request) => {
   };
 
   ws.binaryType = "arraybuffer";
-  ws.onopen = () => ws.send(makeContinue(0, 127));
+  ws.onopen = () => {
+    void sendFrame(makeContinue(0, 127)).catch(() => {});
+  };
   ws.onmessage = async (event) => {
     try {
       let bytes: Uint8Array;
@@ -152,8 +239,8 @@ Deno.serve((req: Request) => {
 
   async function handleFrame(frame: { type: number; streamID: number; payload: Uint8Array }) {
     if (frame.type === PACKET.CONNECT) {
-      if (connections.has(frame.streamID) || frame.payload.length < 4 || connections.size >= 64) {
-        ws.send(makeClose(frame.streamID, 1));
+      if (connections.has(frame.streamID) || frame.payload.length < 4 || connections.size >= MAX_STREAMS) {
+        void sendFrame(makeClose(frame.streamID, 1)).catch(() => {});
         return;
       }
       const view = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength);
@@ -161,7 +248,7 @@ Deno.serve((req: Request) => {
       const port = view.getUint16(1, true);
       const host = new TextDecoder().decode(frame.payload.subarray(3));
       if (streamType !== 1 || (port !== 80 && port !== 443)) {
-        ws.send(makeClose(frame.streamID, 1));
+        void sendFrame(makeClose(frame.streamID, 1)).catch(() => {});
         return;
       }
       try {
@@ -175,7 +262,7 @@ Deno.serve((req: Request) => {
         };
         connections.set(frame.streamID, stream);
         const ip = await resolvePublicIPv4(host);
-        const conn = await Deno.connect({ hostname: ip, port });
+        const conn = await connectWithTimeout(ip, port);
         if (stream.closed || !connections.has(frame.streamID)) { conn.close(); return; }
         stream.conn = conn;
         for (const queued of stream.pending.splice(0)) queueWrite(frame.streamID, stream, queued);
@@ -186,7 +273,7 @@ Deno.serve((req: Request) => {
               const n = await conn.read(buffer);
               if (n === null) break;
               if (ws.readyState !== WebSocket.OPEN) break;
-              ws.send(makeFrame(PACKET.DATA, frame.streamID, buffer.slice(0, n)));
+              await sendFrame(makeFrame(PACKET.DATA, frame.streamID, buffer.slice(0, n)));
             }
           } catch (error) {
             console.error("TCP read failed:", String(error));
@@ -204,11 +291,15 @@ Deno.serve((req: Request) => {
       const stream = connections.get(frame.streamID);
       if (!stream || stream.closed) return;
       const maxQueuedBytes = stream.conn ? 1024 * 1024 : 65536;
-      if (stream.pendingBytes + frame.payload.byteLength > maxQueuedBytes) {
+      if (
+        stream.pendingBytes + frame.payload.byteLength > maxQueuedBytes ||
+        queuedBytesTotal + frame.payload.byteLength > MAX_TOTAL_QUEUED_BYTES
+      ) {
         closeStream(frame.streamID, 1, true);
         return;
       }
       stream.pendingBytes += frame.payload.byteLength;
+      queuedBytesTotal += frame.payload.byteLength;
       if (!stream.conn) {
         stream.pending.push(frame.payload);
         return;
@@ -221,10 +312,12 @@ Deno.serve((req: Request) => {
 
   ws.onclose = () => {
     shuttingDown = true;
+    resolveSocketClosed();
     for (const id of [...connections.keys()]) closeStream(id, 2, false);
   };
   ws.onerror = () => {
     shuttingDown = true;
+    resolveSocketClosed();
     for (const id of [...connections.keys()]) closeStream(id, 1, false);
   };
   return response;

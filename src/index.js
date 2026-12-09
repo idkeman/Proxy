@@ -50,7 +50,11 @@ const server = createServer((request, response) => {
     response.writeHead(200, {
       "content-type": mimeTypes[extname(filePath).toLowerCase()] || "application/octet-stream",
       "content-length": info.size,
-      "cache-control": pathname === "/" || pathname.endsWith("/sw.js") ? "no-cache" : "public, max-age=300"
+      "cache-control": pathname === "/" || pathname.endsWith("/sw.js")
+        ? "no-cache"
+        : pathname.startsWith("/scramjet-runtime/") && new URL(request.url || "/", "http://localhost").searchParams.has("v")
+          ? "public, max-age=31536000, immutable"
+          : "public, max-age=300"
     });
 
     if (request.method === "HEAD") {

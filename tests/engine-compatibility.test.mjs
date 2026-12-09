@@ -42,6 +42,13 @@ assert.match(wisp, /Wisp WebSocket endpoint|Deno\.upgradeWebSocket/, "Supabase f
 assert.match(wisp, /const queueWrite = \(/, "serialize writes per Wisp TCP stream");
 assert.match(wisp, /writeChain = stream\.writeChain\.then/, "preserve FIFO ordering under concurrent WebSocket messages");
 assert.match(wisp, /pendingBytes/, "bound queued TCP payload memory");
+assert.match(wisp, /OUTBOUND_HIGH_WATER_BYTES/, "apply WebSocket outbound backpressure");
+assert.match(wisp, /await sendFrame\\(makeFrame\\(PACKET\\.DATA/, "pause TCP reads while the browser WebSocket is backpressured");
+assert.match(wisp, /MAX_TOTAL_QUEUED_BYTES/, "cap queued memory across all streams");
+assert.match(wisp, /connectWithTimeout/, "bound TCP connect attempts");
+assert.match(wisp, /DNS lookup timed out/, "bound DNS resolution");
+assert.match(wisp, /EdgeRuntime\\?\\.waitUntil/, "keep upgraded WebSocket functions alive");
+assert.match(wisp, /access-control-allow-origin/, "allow browser-side relay health checks");
 assert.match(wisp, /new Uint8Array\(\[reason\]\)/, "encode Wisp CLOSE with its one-byte payload");
 assert.match(wisp, /closeStream\(frame\.streamID, 1, true\)/, "remove failed TCP CONNECT streams from the stream map");
 assert.doesNotMatch(wisp, /await writeAll\(stream\.conn, frame\.payload\)/, "never write concurrent DATA frames directly to the TCP socket");

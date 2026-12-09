@@ -28,26 +28,40 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Install Deno for Wisp type checking
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Run frontend and Wisp regression tests
+        run: npm test
+      - name: Type-check the Supabase Wisp function
+        run: deno check supabase/functions/proxy-wisp/index.ts
+      - name: Stress-test the live Wisp relay
+        run: node tests/wisp-stress.test.mjs
       - name: Install the matching Scramjet 2.1.0 packages
         run: |
           npm install --prefix .engine --no-save --ignore-scripts --no-audit --no-fund \
             @mercuryworkshop/scramjet@2.1.0 \
             @mercuryworkshop/scramjet-controller@0.1.0 \
             @mercuryworkshop/proxy-transports@1.0.2 \
-            @mercuryworkshop/epoxy-transport@3.0.2
+            @mercuryworkshop/epoxy-transport@3.0.2 \
+            @mercuryworkshop/scramjet-utils@0.1.0
       - name: Build and commit the pinned Scramjet runtime into the Pages source
         run: |
           mkdir -p scramjet-runtime/{scramjet,controller,epoxy}
           cp -a .engine/node_modules/@mercuryworkshop/scramjet/dist/. scramjet-runtime/scramjet/
           cp -a .engine/node_modules/@mercuryworkshop/scramjet-controller/dist/. scramjet-runtime/controller/
           cp -a .engine/node_modules/@mercuryworkshop/epoxy-transport/dist/. scramjet-runtime/epoxy/
+          mkdir -p scramjet-runtime/utils
+          cp -a .engine/node_modules/@mercuryworkshop/scramjet-utils/dist/. scramjet-runtime/utils/
           test -s scramjet-runtime/scramjet/scramjet.js
           test -s scramjet-runtime/scramjet/scramjet.wasm
           test -s scramjet-runtime/controller/controller.api.js
           test -s scramjet-runtime/controller/controller.inject.js
           test -s scramjet-runtime/controller/controller.sw.js
           test -s scramjet-runtime/epoxy/index.mjs
-          printf 'scramjet=2.1.0\ncontroller=0.1.0\nepoxy=3.0.2\n' > scramjet-runtime/versions.txt
+          test -s scramjet-runtime/utils/scramjet-utils.mjs
+          printf 'scramjet=2.1.0\ncontroller=0.1.0\nepoxy=3.0.2\nutils=0.1.0\n' > scramjet-runtime/versions.txt
           touch .nojekyll
           git add scramjet-runtime .nojekyll
           if ! git diff --cached --quiet; then
@@ -64,6 +78,7 @@ jobs:
           rsync -a --exclude '_site' --exclude '.engine' --exclude '.git' --exclude '.github' --exclude 'node_modules' --exclude 'public' --exclude 'bare-mux' --exclude 'scramjet-engine' --exclude 'transport' --exclude 'scripts' --exclude 'src' --exclude 'tests' --exclude 'supabase' ./ _site/
           test -s _site/scramjet-runtime/versions.txt
           test -s _site/scramjet-runtime/controller/controller.sw.js
+          test -s _site/scramjet-runtime/utils/scramjet-utils.mjs
           touch _site/.nojekyll
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

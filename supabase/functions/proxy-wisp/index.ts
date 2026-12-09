@@ -29,20 +29,27 @@ function isPublicIPv4(ip: string) {
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && (b === 0 || b === 168 || (b === 0 && c === 2))) ||
+    (a === 192 && ((b === 0 && (c === 0 || c === 2)) || b === 168 || (b === 88 && c === 99)) ) ||
     (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
-    (a === 203 && b === 0 && c === 113) || (a === 255));
+    (a === 203 && b === 0 && c === 113));
 }
 async function resolvePublicIPv4(host: string) {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
     if (!isPublicIPv4(host)) throw new Error("Private or reserved address blocked");
     return host;
   }
-  if (!host || host.includes("/") || host.includes("\\") || host.endsWith(".local") ||
-      host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal")) {
+  const normalizedHost = host.endsWith(".") ? host.slice(0, -1) : host;
+  if (!normalizedHost || normalizedHost.length > 253 ||
+      /^[0-9.]+$/.test(normalizedHost) ||
+      !/^[a-z0-9.-]+$/i.test(normalizedHost) ||
+      normalizedHost.split(".").some(label =>
+        !label || label.length > 63 || label.startsWith("-") || label.endsWith("-")
+      ) ||
+      normalizedHost === "localhost" || normalizedHost.endsWith(".localhost") ||
+      normalizedHost.endsWith(".local") || normalizedHost.endsWith(".internal")) {
     throw new Error("Invalid or local hostname blocked");
   }
-  const answers = await Deno.resolveDns(host, "A");
+  const answers = await Deno.resolveDns(normalizedHost, "A");
   const ip = answers.find(isPublicIPv4);
   if (!ip) throw new Error("No public IPv4 address available");
   return ip;

@@ -939,11 +939,13 @@
       }
 
       wispSetBtn.addEventListener('click', async () => {
-        const val = normalizeWispUrl(wispInput.value)
-        if (!val) return
         try {
+          const val = normalizeWispUrl(wispInput.value)
           await applyWisp(val)
         } catch (e) {
+          wispToast.textContent = 'Error: ' + (e?.message || String(e))
+          wispToast.style.background = '#ff6b6b'
+          showToast()
           console.error('[Scramjet STATIC] WISP set failed:', e)
         }
       })

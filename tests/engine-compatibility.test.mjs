@@ -11,6 +11,11 @@ const wisp = fs.readFileSync("supabase/functions/proxy-wisp/index.ts", "utf8");
 
 assert.match(html, /id="searchbar"/, "keep the single destination bar");
 assert.match(html, /id="preset-select"/, "keep the preset selector");
+assert.match(html, /allow-popups-to-escape-sandbox/, "allow OAuth/login popups to escape iframe sandbox restrictions");
+assert.match(html, /allow-top-navigation-by-user-activation/, "allow user-initiated sign-in redirects");
+assert.match(html, /allow-pointer-lock/, "allow browser games to capture the pointer");
+assert.match(html, /allowfullscreen/, "allow games to enter fullscreen");
+assert.match(html, /Enabling game compatibility/, "reload once after the service worker enables cross-origin isolation");
 assert.match(html, /scramjet-runtime\/scramjet\/scramjet\.js\?v=2\.1\.0/, "load Scramjet 2.1.0 core");
 assert.match(html, /scramjet-runtime\/controller\/controller\.api\.js\?v=2\.1\.0/, "load the matching 2.1.0 controller API");
 assert.match(html, /scramjet-runtime\/epoxy\/index\.mjs/, "load the current Epoxy transport module");

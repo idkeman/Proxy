@@ -210,23 +210,30 @@ try {
     const doc = frame.contentDocument;
     if (!doc) return;
     const snapshots = [];
-    const observer = new MutationObserver(() => {
+    const inspectPointer = event => {
       const overlay = doc.querySelector("#release-overlay");
-      if (!overlay) return;
-      const style = getComputedStyle(overlay);
-      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return;
-      const rect = overlay.getBoundingClientRect();
+      const button = doc.querySelector("#playGame .playBT");
+      if (!overlay || !button) return;
+      const rect = button.getBoundingClientRect();
+      const overButton = event.clientX >= rect.left && event.clientX <= rect.right &&
+        event.clientY >= rect.top && event.clientY <= rect.bottom;
+      if (!overButton) return;
+      const hit = doc.elementFromPoint(event.clientX,event.clientY);
+      if (!hit || !overlay.contains(hit)) return;
+      const overlayRect = overlay.getBoundingClientRect();
       snapshots.push({
-        className: overlay.className, text:(overlay.innerText||"").slice(0,1000),
+        type:event.type, x:event.clientX, y:event.clientY,
+        hit:{tag:hit.tagName,id:hit.id,className:String(hit.className||"")},
+        text:(overlay.innerText||"").slice(0,1000),
         html:overlay.outerHTML.slice(0,3500),
-        rect:{x:rect.x,y:rect.y,width:rect.width,height:rect.height},
-        pointerEvents:style.pointerEvents, zIndex:style.zIndex
+        rect:{x:overlayRect.x,y:overlayRect.y,width:overlayRect.width,height:overlayRect.height},
+        pointerEvents:getComputedStyle(overlay).pointerEvents
       });
-      // Diagnostic only: let the Play control receive the pointer event.
+      // Test-only targeted pass-through while the pointer is over the game button.
       overlay.style.pointerEvents = "none";
-    });
-    observer.observe(doc.documentElement, {subtree:true,childList:true,attributes:true,attributeFilter:["class","style"]});
-    doc.defaultView.__snokidoReleaseOverlayObserver = observer;
+    };
+    doc.addEventListener("pointermove", inspectPointer, true);
+    doc.addEventListener("pointerdown", inspectPointer, true);
     doc.defaultView.__snokidoReleaseOverlaySnapshots = snapshots;
   });
   await page.waitForTimeout(1500);
@@ -264,9 +271,7 @@ try {
   }
   console.log("SNOKIDO TRUSTED LAUNCH CLICK", JSON.stringify(launchResult));
   const overlaySnapshots = await page.locator("#browser").evaluate(frame => {
-    const win = frame.contentWindow;
-    win.__snokidoReleaseOverlayObserver?.disconnect();
-    return win.__snokidoReleaseOverlaySnapshots || [];
+    return frame.contentWindow.__snokidoReleaseOverlaySnapshots || [];
   });
   console.log("SNOKIDO RELEASE OVERLAY INTERCEPT SNAPSHOTS", JSON.stringify(overlaySnapshots));
   const overlayAfterClick = await page.locator("#browser").evaluate((frame) => {

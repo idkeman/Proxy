@@ -34,7 +34,7 @@ function isPublicIPv4(ip: string) {
     (a === 203 && b === 0 && c === 113));
 }
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
-  let timer: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       promise,

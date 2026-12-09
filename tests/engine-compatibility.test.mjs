@@ -21,7 +21,12 @@ assert.match(html, /transport\.ready !== true \|\| !transport\.client/, "verify 
 assert.match(html, /No configured Wisp relay could be initialized/, "report failure only after all configured Wisp candidates fail");
 assert.match(html, /Secure pages require a wss:\/\/ relay URL/, "reject insecure WebSocket relays on HTTPS Pages");
 assert.match(html, /await controller\.wait\(\)/, "wait for the Scramjet 2.1.0 controller handshake");
-assert.match(html, /controller\.createFrame\(frame\)/, "create a managed Scramjet frame");
+assert.match(html, /controller\.createFrame\(frame, \{/, "create a managed Scramjet frame with plugins");
+assert.match(html, /scramjet-runtime\/utils\/scramjet-utils\.mjs/, "load the Scramjet utilities bundle");
+assert.match(html, /new utilsModule\.HttpCachePlugin\(\)/, "enable HTTP response caching");
+assert.match(html, /rankWispCandidates/, "rank relays using measured health and latency");
+assert.match(html, /startRelayMonitor/, "monitor the active relay while browsing");
+assert.ok(html.includes("FORK_WISP_URLS"), "support multiple configured Wisp relay URLs");
 assert.match(html, /scramjetFrame\.go\(destinationUrl\)/, "navigate through the Scramjet 2.1 frame API");
 assert.match(html, /prefix: BASE \+ .~\/sj\//, "keep virtual URLs inside the GitHub Pages project path");
 assert.match(html, /scramjetPath: BASE \+ .scramjet-runtime\/scramjet\/scramjet\.js/, "resolve the core below the project path");
@@ -43,11 +48,11 @@ assert.match(wisp, /const queueWrite = \(/, "serialize writes per Wisp TCP strea
 assert.match(wisp, /writeChain = stream\.writeChain\.then/, "preserve FIFO ordering under concurrent WebSocket messages");
 assert.match(wisp, /pendingBytes/, "bound queued TCP payload memory");
 assert.match(wisp, /OUTBOUND_HIGH_WATER_BYTES/, "apply WebSocket outbound backpressure");
-assert.match(wisp, /await sendFrame\\(makeFrame\\(PACKET\\.DATA/, "pause TCP reads while the browser WebSocket is backpressured");
+assert.ok(wisp.includes("await sendFrame(makeFrame(PACKET.DATA"), "pause TCP reads while the browser WebSocket is backpressured");
 assert.match(wisp, /MAX_TOTAL_QUEUED_BYTES/, "cap queued memory across all streams");
 assert.match(wisp, /connectWithTimeout/, "bound TCP connect attempts");
 assert.match(wisp, /DNS lookup timed out/, "bound DNS resolution");
-assert.match(wisp, /EdgeRuntime\\?\\.waitUntil/, "keep upgraded WebSocket functions alive");
+assert.ok(wisp.includes("EdgeRuntime?.waitUntil"), "keep upgraded WebSocket functions alive");
 assert.match(wisp, /access-control-allow-origin/, "allow browser-side relay health checks");
 assert.match(wisp, /new Uint8Array\(\[reason\]\)/, "encode Wisp CLOSE with its one-byte payload");
 assert.match(wisp, /closeStream\(frame\.streamID, 1, true\)/, "remove failed TCP CONNECT streams from the stream map");

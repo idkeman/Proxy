@@ -174,14 +174,15 @@ try {
     };
   });
   console.log("SNOKIDO LAUNCHER PROBE", JSON.stringify(launcherProbe));
-  const launchResult = await page.locator("#browser").evaluate((frame) => {
-    const doc = frame.contentDocument;
-    const el = doc?.querySelector("#playGame .playBT");
-    if (!el) return { clicked: false, reason: "launcher missing" };
-    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: doc.defaultView }));
-    return { clicked: true, defaultPrevented: false };
-  });
-  console.log("SNOKIDO DOM LAUNCH EVENT", JSON.stringify(launchResult));
+  let launchResult = { clicked: false, reason: "launcher missing" };
+  try {
+    const launcher = page.frameLocator("#browser").locator("#playGame .playBT");
+    await launcher.click({ force: true, timeout: 10000 });
+    launchResult = { clicked: true, method: "trusted Playwright pointer click" };
+  } catch (error) {
+    launchResult = { clicked: false, method: "trusted Playwright pointer click", error: String(error) };
+  }
+  console.log("SNOKIDO TRUSTED LAUNCH CLICK", JSON.stringify(launchResult));
   await page.waitForTimeout(20000);
   const gameState = await page.locator("#browser").evaluate((frame) => {
     const doc = frame.contentDocument;

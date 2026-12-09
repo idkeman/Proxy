@@ -1544,7 +1544,11 @@
           }
         });
 
-        client.auth.onAuthStateChange(() => refreshAdminAccess());
+        // Defer Supabase reads until after its auth callback releases the
+        // internal auth lock; calling getSession() inside the callback can deadlock.
+        client.auth.onAuthStateChange(() => {
+          queueMicrotask(() => refreshAdminAccess());
+        });
         client.channel("proxy-shared-website-presets")
           .on("postgres_changes", { event: "*", schema: "public", table: "shared_website_presets" }, loadSharedPresets)
           .subscribe();

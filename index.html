@@ -1414,10 +1414,12 @@
             return;
           }
 
+          const records = data || [];
+          const activeIds = new Set(records.map(record => String(record.id)));
           const existing = new Set(
             [...presetSelect.options].filter(option => option.value).map(option => normalizeUrl(option.value))
           );
-          (data || []).forEach(record => {
+          records.forEach(record => {
             if (!record.website_url) return;
             const group = getGroup(record.category);
             if (!group) return;
@@ -1426,9 +1428,13 @@
               option.value && normalizeUrl(option.value) === key
             );
             if (alreadyListed) {
-              alreadyListed.dataset.sharedWebsiteId = String(record.id);
-              alreadyListed.textContent = record.label || alreadyListed.textContent;
-              if (alreadyListed.parentElement !== group) group.appendChild(alreadyListed);
+              // Preserve built-in presets; only update entries previously
+              // created from the shared table.
+              if (alreadyListed.dataset.sharedWebsiteId) {
+                alreadyListed.dataset.sharedWebsiteId = String(record.id);
+                alreadyListed.textContent = record.label || alreadyListed.textContent;
+                if (alreadyListed.parentElement !== group) group.appendChild(alreadyListed);
+              }
               existing.add(key);
               return;
             }
@@ -1439,6 +1445,16 @@
             option.dataset.sharedWebsiteId = String(record.id);
             group.appendChild(option);
             existing.add(key);
+          });
+
+          // Realtime DELETEs and is_active=false updates must remove stale
+          // shared entries without deleting any built-in preset options.
+          [...presetSelect.options].forEach(option => {
+            const sharedId = option.dataset.sharedWebsiteId;
+            if (sharedId && !activeIds.has(sharedId)) option.remove();
+          });
+          [...presetSelect.querySelectorAll("optgroup[data-shared-category]")].forEach(group => {
+            if (!group.children.length) group.remove();
           });
         }
 

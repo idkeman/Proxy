@@ -843,7 +843,7 @@
       let EpoxyTransportClass = null;
       async function createEpoxyTransport(wispUrl) {
         if (!EpoxyTransportClass) {
-          const transportModule = await import(BASE + 'scramjet-runtime/epoxy/index.mjs');
+          const transportModule = await import(BASE + 'scramjet-runtime/epoxy/index.mjs?v=3.0.2');
           EpoxyTransportClass = transportModule.default;
         }
         if (typeof EpoxyTransportClass !== 'function') {
@@ -951,6 +951,7 @@
       }
 
       async function rankWispCandidates(candidates) {
+        if (candidates.length < 2) return candidates
         const previous = readRelayHealth()
         const checked = await Promise.all(candidates.map(async (url, index) => {
           const result = await probeWispRelay(url)
@@ -1020,8 +1021,12 @@
         try {
           const normalizedUrl = normalizeWispUrl(url);
           const transport = await createEpoxyTransport(normalizedUrl);
+          const previousTransport = controller.transport;
           controller.setTransport(transport);
           await verifyActiveTransport(transport, normalizedUrl);
+          if (previousTransport && previousTransport !== transport) {
+            try { previousTransport.close?.() } catch {}
+          }
           activeWispUrl = normalizedUrl;
           relayFailures = 0;
           if (persist) saveWisp(normalizedUrl);
@@ -1062,6 +1067,79 @@
       // wispInput and transport UI are populated after loadForkDefaults()
       // resolves inside the init sequence below — this avoids briefly
       // showing the built-in fallback before a fork's custom .txt values load
+
+      async function checkActiveRelay() {
+        if (!browsing || !activeWispUrl || relaySwitching) return
+        const checkedUrl = activeWispUrl
+        const result = await probeWispRelay(checkedUrl)
+        if (checkedUrl !== activeWispUrl) return
+
+        if (result.healthy) {
+          relayFailures = 0
+          saveRelayHealth(checkedUrl, {
+            lastSuccessAt: Date.now(),
+            lastLatencyMs: result.latencyMs,
+            lastError: ''
+          })
+          return
+        }
+
+        relayFailures++
+        saveRelayHealth(checkedUrl, {
+          lastFailureAt: Date.now(),
+          lastError: result.error || 'Relay health check failed'
+        })
+        if (relayFailures < 2) return
+
+        relaySwitching = true
+        wispToast.textContent = 'Wisp relay is unstable. Trying a backup relay…'
+        showToast()
+        try {
+          const alternatives = await rankWispCandidates(
+            getWispCandidates().filter(candidate => candidate !== checkedUrl)
+          )
+          for (const candidate of alternatives) {
+            try {
+              const started = performance.now()
+              const previousTransport = controller.transport
+              const nextTransport = await createEpoxyTransport(candidate)
+              controller.setTransport(nextTransport)
+              await verifyActiveTransport(nextTransport, candidate)
+              if (previousTransport && previousTransport !== nextTransport) {
+                try { previousTransport.close?.() } catch {}
+              }
+              activeWispUrl = candidate
+              relayFailures = 0
+              saveWisp(candidate)
+              saveRelayHealth(candidate, {
+                lastSuccessAt: Date.now(),
+                lastLatencyMs: Math.round(performance.now() - started),
+                lastError: ''
+              })
+              wispToast.textContent = 'Backup relay connected. Reloading the current page…'
+              showToast()
+              if (lastDestinationUrl) await scramjetFrame.go(lastDestinationUrl)
+              return
+            } catch (error) {
+              console.warn('[Scramjet] Backup relay failed:', candidate, error)
+            }
+          }
+          relayFailures = 1
+          wispToast.textContent = 'No backup relay responded. The current relay will be checked again.'
+          showToast()
+        } finally {
+          relaySwitching = false
+        }
+      }
+
+      function startRelayMonitor() {
+        if (relayMonitorTimer) return
+        relayMonitorTimer = setInterval(() => {
+          checkActiveRelay().catch(error => {
+            console.warn('[Scramjet] Relay monitor failed:', error)
+          })
+        }, 45000)
+      }
 
       function showHome() {
         browsing = false
@@ -1406,9 +1484,9 @@
         // asset and virtual URL must stay under the project base path.
         const runtimeConfig = {
           prefix: BASE + '~/sj/',
-          scramjetPath: BASE + 'scramjet-runtime/scramjet/scramjet.js',
-          injectPath: BASE + 'scramjet-runtime/controller/controller.inject.js',
-          wasmPath: BASE + 'scramjet-runtime/scramjet/scramjet.wasm'
+          scramjetPath: BASE + 'scramjet-runtime/scramjet/scramjet.js?v=2.1.0',
+          injectPath: BASE + 'scramjet-runtime/controller/controller.inject.js?v=2.1.0',
+          wasmPath: BASE + 'scramjet-runtime/scramjet/scramjet.wasm?v=2.1.0'
         };
 
         controller = new Controller({
@@ -1417,7 +1495,7 @@
           config: runtimeConfig
         });
         await controller.wait();
-        const utilsModule = await import(BASE + 'scramjet-runtime/utils/scramjet-utils.mjs');
+        const utilsModule = await import(BASE + 'scramjet-runtime/utils/scramjet-utils.mjs?v=0.1.0');
         if (typeof utilsModule.HttpCachePlugin !== 'function') {
           throw new Error('Scramjet HTTP cache plugin failed to load.');
         }

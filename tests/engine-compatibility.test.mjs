@@ -25,7 +25,10 @@ assert.match(html, /controller\.createFrame\(frame, \{/, "create a managed Scram
 assert.match(html, /scramjet-runtime\/utils\/scramjet-utils\.mjs/, "load the Scramjet utilities bundle");
 assert.match(html, /new utilsModule\.HttpCachePlugin\(\)/, "enable HTTP response caching");
 assert.match(html, /rankWispCandidates/, "rank relays using measured health and latency");
-assert.match(html, /startRelayMonitor/, "monitor the active relay while browsing");
+assert.match(html, /function startRelayMonitor\(\)/, "monitor the active relay while browsing");
+assert.match(html, /scramjet\.wasm\?v=2\.1\.0/, "use versioned caching for the WASM runtime");
+assert.match(html, /scramjet-utils\.mjs\?v=0\.1\.0/, "use versioned caching for Scramjet utilities");
+assert.match(fs.readFileSync("src/index.js", "utf8"), /max-age=31536000, immutable/, "cache versioned runtime assets immutably on the static server");
 assert.ok(html.includes("FORK_WISP_URLS"), "support multiple configured Wisp relay URLs");
 assert.match(html, /scramjetFrame\.go\(destinationUrl\)/, "navigate through the Scramjet 2.1 frame API");
 assert.match(html, /prefix: BASE \+ .~\/sj\//, "keep virtual URLs inside the GitHub Pages project path");

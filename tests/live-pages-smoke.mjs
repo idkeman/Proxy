@@ -7,11 +7,12 @@ const runtimeAssets = [
   "sw.js?v=2.1.0",
   "scramjet-runtime/versions.txt",
   "scramjet-runtime/scramjet/scramjet.js?v=2.1.0",
-  "scramjet-runtime/scramjet/scramjet.wasm",
+  "scramjet-runtime/scramjet/scramjet.wasm?v=2.1.0",
   "scramjet-runtime/controller/controller.api.js?v=2.1.0",
-  "scramjet-runtime/controller/controller.inject.js",
+  "scramjet-runtime/controller/controller.inject.js?v=2.1.0",
   "scramjet-runtime/controller/controller.sw.js?v=2.1.0",
-  "scramjet-runtime/epoxy/index.mjs"
+  "scramjet-runtime/epoxy/index.mjs?v=3.0.2",
+  "scramjet-runtime/utils/scramjet-utils.mjs?v=0.1.0"
 ];
 
 for (const asset of runtimeAssets) {

@@ -378,20 +378,27 @@ try {
       })()
     };
   });
-  const actualGameFrame = page.frames().find(child => child.url().includes("/games/html5/friday-night-funkin/nocturnal-myths/"));
+  const actualGameFrame = page.frames().find(child => child.url().includes("nocturnal-myths") || child.url().includes("index2.html"));
   let gameInteraction = { found: Boolean(actualGameFrame) };
   if (actualGameFrame) {
     try {
       gameInteraction.before = await actualGameFrame.evaluate(() => ({
         globals: Object.keys(window).filter(k => /game|stage|load|ready|boot|preload|flixel|pixi/i.test(k)).slice(0, 80),
+        crossOriginIsolated:window.crossOriginIsolated,
+        sharedArrayBuffer:typeof SharedArrayBuffer==="function",
         canvas: (() => {
           const c = document.querySelector("canvas");
           if (!c) return null;
           const gl = c.getContext("webgl2") || c.getContext("webgl");
           if (!gl) return { width:c.width,height:c.height,context:"none" };
-          const pixel = new Uint8Array(4);
-          try { gl.readPixels(Math.floor(c.width/2), Math.floor(c.height/2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); } catch {}
-          return { width:c.width,height:c.height, pixel:[...pixel], glError:gl.getError(), version:gl.getParameter(gl.VERSION), renderer:gl.getParameter(gl.RENDERER) };
+          const samples=[];
+          try {
+            gl.finish();
+            for(const [x,y] of [[Math.floor(c.width/2),Math.floor(c.height/2)],[10,10],[Math.floor(c.width/4),Math.floor(c.height/4)],[Math.floor(c.width*3/4),Math.floor(c.height*3/4)]]){
+              const pixel=new Uint8Array(4);gl.readPixels(x,y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);samples.push([...pixel]);
+            }
+          } catch {}
+          return { width:c.width,height:c.height,samples,glError:gl.getError(),version:gl.getParameter(gl.VERSION),renderer:gl.getParameter(gl.RENDERER) };
         })()
       }));
       await actualGameFrame.locator("canvas").click({ force: true, timeout: 5000 }).catch(() => {});
@@ -405,7 +412,7 @@ try {
         try { gl.readPixels(Math.floor(c.width/2), Math.floor(c.height/2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); } catch {}
         return { pixel:[...pixel], glError:gl.getError(), globals:Object.keys(window).filter(k => /game|stage|load|ready|boot|preload|flixel|pixi/i.test(k)).slice(0, 80) };
       });
-      const shot = await actualGameFrame.locator("canvas").screenshot({ type: "jpeg", quality: 40 }).catch(() => null);
+      const shot = await actualGameFrame.locator("canvas").screenshot({ type: "jpeg", quality: 45 }).catch(() => null);
       if (shot) gameInteraction.canvasPreview = "data:image/jpeg;base64," + Buffer.from(shot).toString("base64");
     } catch(error) { gameInteraction.error = String(error); }
   }

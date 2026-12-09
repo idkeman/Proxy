@@ -58,6 +58,8 @@ assert.ok(wisp.includes("await sendFrame(makeFrame(PACKET.DATA"), "pause TCP rea
 assert.match(wisp, /MAX_TOTAL_QUEUED_BYTES/, "cap queued memory across all streams");
 assert.match(wisp, /connectWithTimeout/, "bound TCP connect attempts");
 assert.match(wisp, /DNS lookup timed out/, "bound DNS resolution");
+assert.match(wisp, /Deno\.resolveDns\(normalizedHost \+ "\.", "A"\)/, "query absolute hostnames without appending the Edge Function DNS search suffix");
+assert.match(wisp, /if \(!stream\.closed && !shuttingDown\)/, "do not log intentional TCP read cancellation as a relay failure");
 assert.ok(wisp.includes("EdgeRuntime?.waitUntil"), "keep upgraded WebSocket functions alive");
 assert.match(wisp, /access-control-allow-origin/, "allow browser-side relay health checks");
 assert.match(wisp, /new Uint8Array\(\[reason\]\)/, "encode Wisp CLOSE with its one-byte payload");

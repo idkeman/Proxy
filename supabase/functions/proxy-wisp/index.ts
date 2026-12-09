@@ -76,7 +76,7 @@ async function resolvePublicIPv4(host: string) {
     throw new Error("Invalid or local hostname blocked");
   }
   const answers = await withTimeout(
-    Deno.resolveDns(normalizedHost, "A"),
+    Deno.resolveDns(normalizedHost + ".", "A"),
     8000,
     'DNS lookup timed out'
   );
@@ -276,7 +276,12 @@ Deno.serve((req: Request) => {
               await sendFrame(makeFrame(PACKET.DATA, frame.streamID, buffer.slice(0, n)));
             }
           } catch (error) {
-            console.error("TCP read failed:", String(error));
+            // Closing a stream or its parent WebSocket interrupts conn.read()
+            // by design. Avoid reporting those expected cancellations as
+            // transport failures; retain logs for unexpected read errors.
+            if (!stream.closed && !shuttingDown) {
+              console.error("TCP read failed:", String(error));
+            }
           } finally {
             if (connections.has(frame.streamID)) closeStream(frame.streamID, 2, true);
           }

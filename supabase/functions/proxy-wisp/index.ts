@@ -247,7 +247,14 @@ Deno.serve((req: Request) => {
       const streamType = view.getUint8(0);
       const port = view.getUint16(1, true);
       const host = new TextDecoder().decode(frame.payload.subarray(3));
-      if (streamType !== 1 || (port !== 80 && port !== 443)) {
+      // Permit standard HTTP(S) and widely used alternate HTTP/WebSocket
+      // ports used by game backends. Public-IP validation still applies.
+      const allowedWebPorts = new Set([
+        80, 443,
+        2052, 2053, 2082, 2083, 2086, 2087, 2095, 2096,
+        8080, 8081, 8443, 8880, 8888
+      ]);
+      if (streamType !== 1 || !allowedWebPorts.has(port)) {
         void sendFrame(makeClose(frame.streamID, 1)).catch(() => {});
         return;
       }

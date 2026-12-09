@@ -804,9 +804,17 @@
       // logged to console. Cannot be faked by our own UI state.
       let controller = null;
       let scramjetFrame = null;
-      async function verifyActiveTransport() {
+      async function verifyActiveTransport(transport, wispUrl) {
+        if (!controller || !transport) throw new Error('Scramjet controller or Epoxy transport is missing.');
+        if (transport.ready !== true || !transport.client) throw new Error('Epoxy transport is not initialized and ready.');
+        if (controller.transport !== transport) throw new Error('The Scramjet controller is not using the verified Epoxy transport.');
+        const activeWisp = new URL(transport.wisp).href;
+        const expectedWisp = new URL(wispUrl).href;
+        if (activeWisp !== expectedWisp) throw new Error('The active Epoxy transport is connected to a different Wisp endpoint.');
         document.documentElement.setAttribute('data-active-transport', 'epoxy');
-        document.documentElement.setAttribute('data-active-transport-raw', 'Scramjet 2.1.0 Controller transport: Epoxy/Wisp');
+        document.documentElement.setAttribute('data-active-transport-raw',
+          'Scramjet 2.1.0 Controller transport: Epoxy/Wisp (' + activeWisp + ')');
+        return true;
       }
 
       const BASE = new URL('./', document.baseURI).pathname
@@ -848,6 +856,22 @@
         }
       }
 
+      function getWispCandidates() {
+        const requested = new URLSearchParams(location.search).get('wisp');
+        const candidates = [requested, getSavedWisp(), DEFAULT_WISP];
+        const normalized = [];
+        for (const candidate of candidates) {
+          if (!candidate) continue;
+          try {
+            const value = normalizeWispUrl(candidate);
+            if (!normalized.includes(value)) normalized.push(value);
+          } catch (error) {
+            console.warn('[Scramjet STATIC] Ignoring invalid Wisp candidate:', candidate, error);
+          }
+        }
+        return normalized;
+      }
+
       function saveWisp(url) {
         try {
           localStorage.setItem('fish-wisp', url)
@@ -873,17 +897,21 @@
       }
 
       function normalizeWispUrl(raw) {
-        let url = raw.trim()
-        if (!url) return url
-        // Add wss:// if no protocol was typed at all
-        if (!/^wss?:\/\//i.test(url)) {
-          url = 'wss://' + url
+        let value = String(raw || '').trim();
+        if (!value) throw new Error('Enter a Wisp WebSocket URL.');
+        if (!/^wss?:\/\//i.test(value)) value = 'wss://' + value;
+        const parsed = new URL(value);
+        if (!['wss:', 'ws:'].includes(parsed.protocol) || !parsed.hostname) {
+          throw new Error('Wisp must use a valid ws:// or wss:// URL.');
         }
-        // Ensure trailing slash — the Wisp WebSocket endpoint expects a path ending in /
-        if (!url.endsWith('/')) {
-          url += '/'
+        if (location.protocol === 'https:' && parsed.protocol !== 'wss:') {
+          throw new Error('Secure pages require a wss:// relay URL.');
         }
-        return url
+        if (parsed.username || parsed.password) {
+          throw new Error('Wisp URLs cannot contain embedded credentials.');
+        }
+        if (!parsed.pathname.endsWith('/')) parsed.pathname += '/';
+        return parsed.href;
       }
 
       async function applyWisp(url, { persist = true } = {}) {
@@ -891,11 +919,13 @@
         wispSetBtn.disabled = true;
         wispResetBtn.disabled = true;
         try {
-          const transport = await createEpoxyTransport(url);
+          const normalizedUrl = normalizeWispUrl(url);
+          const transport = await createEpoxyTransport(normalizedUrl);
           controller.setTransport(transport);
-          if (persist) saveWisp(url);
-          wispInput.value = url;
-          wispToast.textContent = 'WISP server updated!';
+          await verifyActiveTransport(transport, normalizedUrl);
+          if (persist) saveWisp(normalizedUrl);
+          wispInput.value = normalizedUrl;
+          wispToast.textContent = 'WISP server updated and verified!';
           showToast();
         } catch (err) {
           wispToast.textContent = 'Error: ' + err.message;
@@ -1196,8 +1226,26 @@
       try {
         status.textContent = 'Loading Scramjet 2.x configuration…';
         await loadForkDefaults();
-        const WISP = getSavedWisp();
+        const wispCandidates = getWispCandidates();
+        let WISP = '';
+        let transport = null;
+        const wispFailures = [];
+        for (const candidate of wispCandidates) {
+          try {
+            status.textContent = 'Connecting to Wisp relay…';
+            transport = await createEpoxyTransport(candidate);
+            WISP = candidate;
+            break;
+          } catch (error) {
+            wispFailures.push(candidate + ': ' + (error?.message || String(error)));
+            console.warn('[Scramjet STATIC] Wisp relay failed; trying the next configured endpoint.', candidate, error);
+          }
+        }
+        if (!transport) {
+          throw new Error('No configured Wisp relay could be initialized. ' + wispFailures.join(' | '));
+        }
         wispInput.value = WISP;
+        if (!new URLSearchParams(location.search).has('wisp') && WISP !== getSavedWisp()) saveWisp(WISP);
         status.textContent = 'Loading Scramjet 2.1.0…';
         const registration = await navigator.serviceWorker.register(BASE + 'sw.js?v=2.1.0', { scope: BASE, updateViaCache: 'none' });
         await registration.update();
@@ -1230,8 +1278,7 @@
 
         // Scramjet 2.1.0 uses the new ProxyTransport interface. Initialize
         // Epoxy before passing it to the controller.
-        status.textContent = 'Connecting Epoxy/Wisp transport…';
-        const transport = await createEpoxyTransport(WISP);
+        status.textContent = 'Preparing the verified Epoxy/Wisp transport…';
 
         // GitHub Pages serves this project below /Proxy/, so every runtime
         // asset and virtual URL must stay under the project base path.
@@ -1249,7 +1296,7 @@
         });
         await controller.wait();
         scramjetFrame = controller.createFrame(frame);
-        await verifyActiveTransport();
+        await verifyActiveTransport(transport, WISP);
 
         history.replaceState({ home: true }, '')
         status.textContent = 'Ready'

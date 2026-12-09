@@ -26,6 +26,9 @@ assert.match(html, /scramjet-runtime\/utils\/scramjet-utils\.mjs/, "load the Scr
 assert.match(html, /new utilsModule\.HttpCachePlugin\(\)/, "enable HTTP response caching");
 assert.match(html, /rankWispCandidates/, "rank relays using measured health and latency");
 assert.match(html, /function startRelayMonitor\(\)/, "monitor the active relay while browsing");
+assert.match(html, /async function replaceControllerTransport\(nextTransport, wispUrl\)/, "switch Wisp transports transactionally");
+assert.match(html, /controller\.setTransport\(previousTransport\)/, "restore the last working transport when a candidate fails verification");
+assert.equal((html.match(/await replaceControllerTransport\(/g) || []).length, 2, "use rollback-safe switching for manual changes and automatic failover");
 assert.match(html, /scramjet\.wasm\?v=2\.1\.0/, "use versioned caching for the WASM runtime");
 assert.match(html, /scramjet-utils\.mjs\?v=0\.1\.0/, "use versioned caching for Scramjet utilities");
 assert.match(fs.readFileSync("src/index.js", "utf8"), /max-age=31536000, immutable/, "cache versioned runtime assets immutably on the static server");

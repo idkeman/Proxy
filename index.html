@@ -818,6 +818,36 @@
         return true;
       }
 
+      // Switch transports transactionally. If verification fails after
+      // setTransport(), restore the previous working transport before
+      // releasing the failed candidate so the current page is not stranded.
+      async function replaceControllerTransport(nextTransport, wispUrl) {
+        if (!controller || !nextTransport) {
+          try { nextTransport?.close?.() } catch {}
+          throw new Error('Cannot replace the Wisp transport before Scramjet is ready.');
+        }
+        const previousTransport = controller.transport;
+        try {
+          controller.setTransport(nextTransport);
+          await verifyActiveTransport(nextTransport, wispUrl);
+        } catch (error) {
+          if (previousTransport && controller.transport === nextTransport) {
+            try {
+              controller.setTransport(previousTransport);
+              await verifyActiveTransport(previousTransport, previousTransport.wisp);
+            } catch (rollbackError) {
+              console.error('[Scramjet] Failed to restore the previous Wisp transport:', rollbackError);
+            }
+          }
+          try { nextTransport.close?.() } catch {}
+          throw error;
+        }
+        if (previousTransport && previousTransport !== nextTransport) {
+          try { previousTransport.close?.() } catch {}
+        }
+        return previousTransport;
+      }
+
       const BASE = new URL('./', document.baseURI).pathname
       let DEFAULT_WISP = 'wss://dkwmkvruzebnqlmvwzhy.supabase.co/functions/v1/proxy-wisp/'
       let FORK_WISP_URLS = []
@@ -1021,12 +1051,7 @@
         try {
           const normalizedUrl = normalizeWispUrl(url);
           const transport = await createEpoxyTransport(normalizedUrl);
-          const previousTransport = controller.transport;
-          controller.setTransport(transport);
-          await verifyActiveTransport(transport, normalizedUrl);
-          if (previousTransport && previousTransport !== transport) {
-            try { previousTransport.close?.() } catch {}
-          }
+          await replaceControllerTransport(transport, normalizedUrl);
           activeWispUrl = normalizedUrl;
           relayFailures = 0;
           if (persist) saveWisp(normalizedUrl);
@@ -1101,13 +1126,8 @@
           for (const candidate of alternatives) {
             try {
               const started = performance.now()
-              const previousTransport = controller.transport
               const nextTransport = await createEpoxyTransport(candidate)
-              controller.setTransport(nextTransport)
-              await verifyActiveTransport(nextTransport, candidate)
-              if (previousTransport && previousTransport !== nextTransport) {
-                try { previousTransport.close?.() } catch {}
-              }
+              await replaceControllerTransport(nextTransport, candidate)
               activeWispUrl = candidate
               relayFailures = 0
               saveWisp(candidate)

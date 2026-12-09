@@ -11,6 +11,7 @@ const timeout = setTimeout(() => {
 }, 25000);
 
 let handshakeComplete = false;
+let rejectedStreamCleaned = false;
 let flowControlReceived = false;
 let succeeded = false;
 let response = new Uint8Array(0);
@@ -46,13 +47,16 @@ ws.addEventListener("message", (event) => {
 
   if (type === 3 && streamId === 0 && !handshakeComplete) {
     handshakeComplete = true;
-    const hostname = new TextEncoder().encode("example.com");
-    const payload = new Uint8Array(3 + hostname.length);
-    const payloadView = new DataView(payload.buffer);
-    payloadView.setUint8(0, 1);
-    payloadView.setUint16(1, 80, true);
-    payload.set(hostname, 3);
-    ws.send(makeFrame(1, 1, payload));
+    // First force a DNS failure, then reuse the same stream ID. This catches
+    // failed CONNECT paths that forget to remove the dead stream from the map.
+    ws.send(makeConnect(1, "this-host-must-not-exist.invalid"));
+    return;
+  }
+
+  if (type === 4 && streamId === 1 && !rejectedStreamCleaned) {
+    assert.equal(packet.byteLength, 6, "Wisp CLOSE payload must be exactly one byte");
+    rejectedStreamCleaned = true;
+    ws.send(makeConnect(1, "example.com"));
 
     // Send exactly the advertised initial window, one byte per packet.
     // Splitting the HTTP request this way verifies FIFO ordering through the
@@ -65,7 +69,7 @@ ws.addEventListener("message", (event) => {
 
   if (type === 4 && streamId === 1) {
     clearTimeout(timeout);
-    console.error("Wisp TCP connect or stream was rejected.");
+    console.error("Wisp TCP connect or stream was rejected after stream ID reuse.");
     ws.close();
     process.exitCode = 1;
     return;
@@ -88,6 +92,7 @@ ws.addEventListener("message", (event) => {
     if (text.includes("HTTP/1.")) {
       try {
         assert.match(text, /HTTP\/1\.[01] \d{3}/);
+        assert.equal(rejectedStreamCleaned, true, "failed CONNECT must release its stream ID");
         assert.equal(flowControlReceived, true, "relay must replenish flow-control credit");
         assert.equal(nextByte, request.length, "all request bytes must be sent in order");
         succeeded = true;
@@ -103,6 +108,16 @@ ws.addEventListener("message", (event) => {
     }
   }
 });
+
+function makeConnect(id, hostname) {
+  const host = new TextEncoder().encode(hostname);
+  const payload = new Uint8Array(3 + host.length);
+  const view = new DataView(payload.buffer);
+  view.setUint8(0, 1);
+  view.setUint16(1, 80, true);
+  payload.set(host, 3);
+  return makeFrame(1, id, payload);
+}
 
 function makeFrame(type, id, payload = new Uint8Array()) {
   const out = new Uint8Array(5 + payload.length);

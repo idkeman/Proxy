@@ -379,6 +379,22 @@ try {
     };
   });
   const actualGameFrame = page.frames().find(child => child.url().includes("nocturnal-myths") || child.url().includes("index2.html"));
+  if (!actualGameFrame) throw new Error("Snokido did not create its actual HTML5 game frame through Scramjet.");
+  const gameCanvasState = await actualGameFrame.evaluate(() => {
+    const canvas = document.querySelector("canvas");
+    return {
+      title:document.title,
+      readyState:document.readyState,
+      canvas:canvas ? {width:canvas.width,height:canvas.height} : null,
+      crossOriginIsolated:window.crossOriginIsolated,
+      sharedArrayBuffer:typeof SharedArrayBuffer === "function",
+      webgl2:Boolean(canvas && canvas.getContext("webgl2"))
+    };
+  });
+  if (!gameCanvasState.canvas || gameCanvasState.canvas.width < 1 || gameCanvasState.canvas.height < 1) {
+    throw new Error("Snokido game frame loaded without a usable canvas: " + JSON.stringify(gameCanvasState));
+  }
+  console.log("SNOKIDO GAME CANVAS READY", JSON.stringify(gameCanvasState));
   let gameInteraction = { found: Boolean(actualGameFrame) };
   if (actualGameFrame) {
     try {

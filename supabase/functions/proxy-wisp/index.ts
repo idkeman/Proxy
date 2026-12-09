@@ -14,9 +14,7 @@ function makeFrame(type: number, id: number, payload = new Uint8Array()) {
   return out;
 }
 function makeClose(id: number, reason = 1) {
-  const out = makeFrame(PACKET.CLOSE, id, new Uint8Array(4));
-  out[5] = reason;
-  return out;
+  return makeFrame(PACKET.CLOSE, id, new Uint8Array([reason]));
 }
 function makeContinue(id: number, queue: number) {
   const payload = new Uint8Array(4);
@@ -88,10 +86,35 @@ Deno.serve((req: Request) => {
     if (!stream) return;
     connections.delete(id);
     stream.closed = true;
+    stream.pending.length = 0;
+    stream.pendingBytes = 0;
     try { stream.conn?.close(); } catch {}
     if (notify && ws.readyState === WebSocket.OPEN) {
       try { ws.send(makeClose(id, reason)); } catch {}
     }
+  };
+
+  const queueWrite = (id: number, stream: {
+    conn: Deno.Conn | null;
+    writes: number;
+    closed: boolean;
+    pending: Uint8Array[];
+    pendingBytes: number;
+    writeChain: Promise<void>;
+  }, payload: Uint8Array) => {
+    stream.writeChain = stream.writeChain.then(async () => {
+      if (stream.closed || !stream.conn) return;
+      await writeAll(stream.conn, payload);
+      stream.pendingBytes -= payload.byteLength;
+      stream.writes++;
+      if (stream.writes >= 127) {
+        stream.writes = 0;
+        if (ws.readyState === WebSocket.OPEN) ws.send(makeContinue(id, 127));
+      }
+    }).catch((error) => {
+      console.error("TCP write failed:", String(error));
+      closeStream(id, 3, true);
+    });
   };
 
   ws.binaryType = "arraybuffer";
@@ -124,13 +147,20 @@ Deno.serve((req: Request) => {
         return;
       }
       try {
-        const stream = { conn: null as Deno.Conn | null, writes: 0, closed: false, pending: [] as Uint8Array[] };
+        const stream = {
+          conn: null as Deno.Conn | null,
+          writes: 0,
+          closed: false,
+          pending: [] as Uint8Array[],
+          pendingBytes: 0,
+          writeChain: Promise.resolve()
+        };
         connections.set(frame.streamID, stream);
         const ip = await resolvePublicIPv4(host);
         const conn = await Deno.connect({ hostname: ip, port });
         if (stream.closed || !connections.has(frame.streamID)) { conn.close(); return; }
         stream.conn = conn;
-        for (const queued of stream.pending.splice(0)) await writeAll(conn, queued);
+        for (const queued of stream.pending.splice(0)) queueWrite(frame.streamID, stream, queued);
         (async () => {
           const buffer = new Uint8Array(16 * 1024);
           try {
@@ -148,31 +178,24 @@ Deno.serve((req: Request) => {
         })();
       } catch (error) {
         console.warn("TCP connect rejected:", host, port, String(error));
-        ws.send(makeClose(frame.streamID, 1));
+        closeStream(frame.streamID, 1, true);
       }
       return;
     }
     if (frame.type === PACKET.DATA) {
       const stream = connections.get(frame.streamID);
       if (!stream || stream.closed) return;
-      try {
-        if (!stream.conn) {
-          if (stream.pending.reduce((sum, part) => sum + part.length, 0) + frame.payload.length > 65536) {
-            closeStream(frame.streamID, 1, true);
-            return;
-          }
-          stream.pending.push(frame.payload);
-          return;
-        }
-        await writeAll(stream.conn, frame.payload);
-        stream.writes++;
-        if (stream.writes >= 127) {
-          stream.writes = 0;
-          ws.send(makeContinue(frame.streamID, 127));
-        }
-      } catch {
+      const maxQueuedBytes = stream.conn ? 1024 * 1024 : 65536;
+      if (stream.pendingBytes + frame.payload.byteLength > maxQueuedBytes) {
         closeStream(frame.streamID, 1, true);
+        return;
       }
+      stream.pendingBytes += frame.payload.byteLength;
+      if (!stream.conn) {
+        stream.pending.push(frame.payload);
+        return;
+      }
+      queueWrite(frame.streamID, stream, frame.payload);
       return;
     }
     if (frame.type === PACKET.CLOSE) closeStream(frame.streamID, 2, false);

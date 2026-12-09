@@ -15,6 +15,11 @@ assert.match(html, /scramjet-runtime\/scramjet\/scramjet\.js\?v=2\.1\.0/, "load 
 assert.match(html, /scramjet-runtime\/controller\/controller\.api\.js\?v=2\.1\.0/, "load the matching 2.1.0 controller API");
 assert.match(html, /scramjet-runtime\/epoxy\/index\.mjs/, "load the current Epoxy transport module");
 assert.match(html, /await transport\.init\(\)/, "initialize Epoxy before handing it to Scramjet");
+assert.match(html, /function getWispCandidates\(\)/, "support Achroma-style Wisp URL overrides and relay fallback");
+assert.match(html, /controller\.transport !== transport/, "verify the controller is using the initialized Epoxy transport");
+assert.match(html, /transport\.ready !== true \|\| !transport\.client/, "verify the Epoxy client is actually initialized");
+assert.match(html, /No configured Wisp relay could be initialized/, "report failure only after all configured Wisp candidates fail");
+assert.match(html, /Secure pages require a wss:\/\/ relay URL/, "reject insecure WebSocket relays on HTTPS Pages");
 assert.match(html, /await controller\.wait\(\)/, "wait for the Scramjet 2.1.0 controller handshake");
 assert.match(html, /controller\.createFrame\(frame\)/, "create a managed Scramjet frame");
 assert.match(html, /scramjetFrame\.go\(destinationUrl\)/, "navigate through the Scramjet 2.1 frame API");

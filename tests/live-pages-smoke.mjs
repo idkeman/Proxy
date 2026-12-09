@@ -137,7 +137,19 @@ try {
         allow: child.getAttribute("allow")
       })),
       canvases: doc?.querySelectorAll("canvas").length || 0,
-      scripts: [...(doc?.scripts || [])].map((script) => script.src).filter(Boolean).slice(0, 20)
+      scripts: [...(doc?.scripts || [])].map((script) => script.src).filter(Boolean).slice(0, 20),
+      controls: [...(doc?.querySelectorAll("button, a, [role=button], input[type=button], input[type=submit]") || [])].map((el) => ({
+        tag: el.tagName, id: el.id, className: String(el.className || "").slice(0, 180),
+        text: (el.innerText || el.getAttribute("aria-label") || el.title || "").trim().slice(0, 100),
+        href: el.getAttribute("href"), onclick: el.getAttribute("onclick")
+      })).slice(0, 80),
+      gameNodes: [...(doc?.querySelectorAll("*") || [])].filter((el) =>
+        /game|player|embed|play|start|loader/i.test(String(el.id || "") + " " + String(el.className || ""))
+      ).slice(0, 80).map((el) => ({
+        tag: el.tagName, id: el.id, className: String(el.className || "").slice(0, 180),
+        text: (el.children.length === 0 ? el.textContent : "").trim().slice(0, 100),
+        html: el.children.length === 0 ? el.outerHTML.slice(0, 400) : ""
+      }))
     };
   });
   console.log("SNOKIDO PORTAL DIAGNOSTICS", JSON.stringify(portalState));
@@ -166,6 +178,9 @@ try {
     };
   });
   console.log("SNOKIDO GAME START DIAGNOSTICS", JSON.stringify(gameState));
+  console.log("SNOKIDO NETWORK FAILURES", JSON.stringify(failedRequests));
+  console.log("SNOKIDO HTTP ERRORS", JSON.stringify(badResponses));
+  console.log("SNOKIDO RUNTIME ERRORS", JSON.stringify(runtimeErrors));
   await page.close();
 } catch (error) {
   console.error("LIVE SCRAMJET TEST FAILED:", error.stack || error.message);

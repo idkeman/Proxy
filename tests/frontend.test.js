@@ -12,7 +12,7 @@ assert.equal(inlineScripts.length, 2, "keep the proxy initialization and shared-
 assert.match(inlineScripts[1], /shared_website_presets/, "include the shared preset client");
 assert.match(inlineScripts[1], /postgres_changes/, "listen for changes from the other site");
 assert.match(inlineScripts[1], /const activeIds = new Set/, "reconcile the shared preset list against active database records");
-assert.match(inlineScripts[1], /option\.dataset\.sharedWebsiteId && !activeIds\.has\(sharedId\)/, "remove deleted or deactivated shared presets");
+assert.match(inlineScripts[1], /if \(sharedId && !activeIds\.has\(sharedId\)\)/, "remove deleted or deactivated shared presets");
 assert.match(inlineScripts[1], /Preserve built-in presets/, "do not remove built-in options when shared records are deleted");
 assert.match(inlineScripts[1], /added_from: "proxy"/, "new Proxy entries should be written to the shared list");
 assert.match(html, /id="searchbar"/, "keep exactly one destination input");

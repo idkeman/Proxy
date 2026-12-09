@@ -78,7 +78,14 @@ Deno.serve((req: Request) => {
   }
 
   const { socket: ws, response } = Deno.upgradeWebSocket(req);
-  const connections = new Map<number, { conn: Deno.Conn | null; writes: number; closed: boolean; pending: Uint8Array[] }>();
+  const connections = new Map<number, {
+    conn: Deno.Conn | null;
+    writes: number;
+    closed: boolean;
+    pending: Uint8Array[];
+    pendingBytes: number;
+    writeChain: Promise<void>;
+  }>();
   let shuttingDown = false;
 
   const closeStream = (id: number, reason = 2, notify = true) => {

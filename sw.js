@@ -18,7 +18,31 @@ if (
 
 self.addEventListener("fetch", (event) => {
   if (self.$scramjetController.shouldRoute(event)) {
-    event.respondWith(self.$scramjetController.route(event));
+    event.respondWith((async () => {
+      const response = await self.$scramjetController.route(event);
+
+      // The proxy shell is cross-origin isolated, but proxied top-level
+      // documents live inside its managed iframe. They also need COEP or
+      // threaded/WebAssembly games can remain stuck during engine startup.
+      // Add the header only to successful proxied document navigations;
+      // leave subresources, redirects, and error responses untouched.
+      if (
+        event.request.mode === "navigate" &&
+        response &&
+        response.status >= 200 &&
+        response.status < 300
+      ) {
+        const headers = new Headers(response.headers);
+        headers.set("Cross-Origin-Embedder-Policy", "credentialless");
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers
+        });
+      }
+
+      return response;
+    })());
     return;
   }
 

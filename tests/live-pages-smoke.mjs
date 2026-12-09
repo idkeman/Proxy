@@ -216,6 +216,33 @@ try {
     launchResult = { clicked: false, method: "normal trusted Playwright pointer click", error: String(error) };
   }
   console.log("SNOKIDO TRUSTED LAUNCH CLICK", JSON.stringify(launchResult));
+  const overlayAfterClick = await page.locator("#browser").evaluate((frame) => {
+    const el = frame.contentDocument?.querySelector("#release-overlay");
+    if (!el) return { found: false };
+    const style = getComputedStyle(el), rect = el.getBoundingClientRect();
+    return {
+      found:true, className:el.className, text:(el.innerText||"").slice(0,1800),
+      html:el.outerHTML.slice(0,5000),
+      style:{display:style.display,visibility:style.visibility,opacity:style.opacity,pointerEvents:style.pointerEvents,position:style.position,zIndex:style.zIndex},
+      rect:{x:rect.x,y:rect.y,width:rect.width,height:rect.height},
+      controls:[...el.querySelectorAll("button,a,[role=button],.close,.dismiss,[aria-label]")].map(x=>({
+        tag:x.tagName,id:x.id,className:String(x.className||""),
+        text:(x.innerText||x.getAttribute("aria-label")||x.title||"").trim().slice(0,120),
+        href:x.getAttribute("href")
+      })).slice(0,30)
+    };
+  });
+  console.log("SNOKIDO RELEASE OVERLAY AFTER CLICK", JSON.stringify(overlayAfterClick));
+  if (!launchResult.clicked && overlayAfterClick.found) {
+    const retry = await page.locator("#browser").evaluate((frame) => {
+      const doc = frame.contentDocument;
+      doc.querySelector("#release-overlay")?.remove();
+      const el = doc.querySelector("#playGame .playBT");
+      el?.click();
+      return { overlayRemoved:true, launcherFound:Boolean(el) };
+    });
+    console.log("SNOKIDO LAUNCH RETRY AFTER OVERLAY REMOVAL", JSON.stringify(retry));
+  }
   await page.waitForTimeout(20000);
   const gameState = await page.locator("#browser").evaluate((frame) => {
     const doc = frame.contentDocument;

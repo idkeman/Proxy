@@ -39,5 +39,11 @@ assert.match(pagesWorkflow, /@mercuryworkshop\/epoxy-transport@3\.0\.2/, "pin th
 assert.equal(pagesWorkflow.includes("@titaniumnetwork-dev/ultraviolet"), false, "the deployment must not install Ultraviolet");
 assert.equal(packageJson.dependencies, undefined, "the local app must not pull in a second proxy engine");
 assert.match(wisp, /Wisp WebSocket endpoint|Deno\.upgradeWebSocket/, "Supabase function remains a Wisp WebSocket service");
+assert.match(wisp, /function queueWrite\(/, "serialize writes per Wisp TCP stream");
+assert.match(wisp, /writeChain = stream\.writeChain\.then/, "preserve FIFO ordering under concurrent WebSocket messages");
+assert.match(wisp, /pendingBytes/, "bound queued TCP payload memory");
+assert.match(wisp, /new Uint8Array\(\[reason\]\)/, "encode Wisp CLOSE with its one-byte payload");
+assert.match(wisp, /closeStream\(frame\.streamID, 1, true\)/, "remove failed TCP CONNECT streams from the stream map");
+assert.doesNotMatch(wisp, /await writeAll\(stream\.conn, frame\.payload\)/, "never write concurrent DATA frames directly to the TCP socket");
 
 console.log("Scramjet 2.1.0-only checks passed: core, controller, Epoxy/Wisp transport, and project-scoped paths.");

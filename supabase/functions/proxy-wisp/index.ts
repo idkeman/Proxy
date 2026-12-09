@@ -35,8 +35,12 @@ function isPublicIPv4(ip: string) {
 }
 async function resolvePublicIPv4(host: string) {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+    const parts = host.split(".");
+    if (parts.some(part => String(Number(part)) !== part)) {
+      throw new Error("Non-canonical IPv4 address blocked");
+    }
     if (!isPublicIPv4(host)) throw new Error("Private or reserved address blocked");
-    return host;
+    return parts.map(Number).join(".");
   }
   const normalizedHost = host.endsWith(".") ? host.slice(0, -1) : host;
   if (!normalizedHost || normalizedHost.length > 253 ||

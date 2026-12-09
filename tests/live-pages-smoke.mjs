@@ -206,6 +206,29 @@ try {
     };
   });
   console.log("SNOKIDO RELEASE OVERLAY PROBE", JSON.stringify(releaseOverlayProbe));
+  await page.locator("#browser").evaluate((frame) => {
+    const doc = frame.contentDocument;
+    if (!doc) return;
+    const snapshots = [];
+    const observer = new MutationObserver(() => {
+      const overlay = doc.querySelector("#release-overlay");
+      if (!overlay) return;
+      const style = getComputedStyle(overlay);
+      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return;
+      const rect = overlay.getBoundingClientRect();
+      snapshots.push({
+        className: overlay.className, text:(overlay.innerText||"").slice(0,1000),
+        html:overlay.outerHTML.slice(0,3500),
+        rect:{x:rect.x,y:rect.y,width:rect.width,height:rect.height},
+        pointerEvents:style.pointerEvents, zIndex:style.zIndex
+      });
+      // Diagnostic only: let the Play control receive the pointer event.
+      overlay.style.pointerEvents = "none";
+    });
+    observer.observe(doc.documentElement, {subtree:true,childList:true,attributes:true,attributeFilter:["class","style"]});
+    doc.defaultView.__snokidoReleaseOverlayObserver = observer;
+    doc.defaultView.__snokidoReleaseOverlaySnapshots = snapshots;
+  });
   await page.waitForTimeout(1500);
   let launchResult = { clicked: false, reason: "launcher missing" };
   try {
@@ -216,6 +239,12 @@ try {
     launchResult = { clicked: false, method: "normal trusted Playwright pointer click", error: String(error) };
   }
   console.log("SNOKIDO TRUSTED LAUNCH CLICK", JSON.stringify(launchResult));
+  const overlaySnapshots = await page.locator("#browser").evaluate(frame => {
+    const win = frame.contentWindow;
+    win.__snokidoReleaseOverlayObserver?.disconnect();
+    return win.__snokidoReleaseOverlaySnapshots || [];
+  });
+  console.log("SNOKIDO RELEASE OVERLAY INTERCEPT SNAPSHOTS", JSON.stringify(overlaySnapshots));
   const overlayAfterClick = await page.locator("#browser").evaluate((frame) => {
     const el = frame.contentDocument?.querySelector("#release-overlay");
     if (!el) return { found: false };

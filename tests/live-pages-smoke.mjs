@@ -213,9 +213,29 @@ try {
         readyState: document.readyState,
         title: document.title,
         text: (document.body?.innerText || "").slice(0, 1600),
-        canvases: document.querySelectorAll("canvas").length,
+        canvases: [...document.querySelectorAll("canvas")].map(canvas => {
+          const rect = canvas.getBoundingClientRect();
+          const gl = canvas.getContext("webgl2") || canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+          const ctx = canvas.getContext("2d");
+          let pixel = null;
+          if (ctx && canvas.width && canvas.height) {
+            try { pixel = [...ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data]; } catch {}
+          }
+          return {
+            width: canvas.width, height: canvas.height,
+            rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+            display: getComputedStyle(canvas).display,
+            visibility: getComputedStyle(canvas).visibility,
+            context: gl ? (gl instanceof WebGL2RenderingContext ? "webgl2" : "webgl") : ctx ? "2d" : "none",
+            pixel,
+            webglRenderer: gl ? (() => { try { return gl.getParameter(gl.RENDERER); } catch { return null; } })() : null
+          };
+        }),
+        crossOriginIsolated: window.crossOriginIsolated,
+        sharedArrayBuffer: typeof SharedArrayBuffer === "function",
+        wasm: typeof WebAssembly === "object",
         scripts: [...document.scripts].map(s => s.src).filter(Boolean).slice(0, 30),
-        resources: performance.getEntriesByType("resource").map(r => r.name).filter(Boolean).slice(-60)
+        resources: performance.getEntriesByType("resource").map(r => ({name:r.name, duration:Math.round(r.duration), transferSize:r.transferSize})).slice(-120)
       }));
     } catch (error) { item.error = String(error); }
     return item;

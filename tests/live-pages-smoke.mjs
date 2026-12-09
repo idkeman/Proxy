@@ -375,6 +375,38 @@ try {
   console.log("SNOKIDO NETWORK FAILURES", JSON.stringify(failedRequests));
   console.log("SNOKIDO HTTP ERRORS", JSON.stringify(await Promise.all(badResponses.map(async item => ({...item, body: await item.body})))));
   console.log("SNOKIDO RUNTIME ERRORS", JSON.stringify(runtimeErrors));
+
+  // Direct baseline, outside Scramjet, to determine whether Snokido itself
+  // has the same hover overlay / launch failure in a normal browser context.
+  const directPage = await browser.newPage();
+  const directWgResponses = [];
+  directPage.on("response", response => {
+    if (response.url().includes("universal.wgplayer.com")) directWgResponses.push({status:response.status(),url:response.url()});
+  });
+  try {
+    await directPage.goto(snokidoTarget, {waitUntil:"domcontentloaded",timeout:60000});
+    await directPage.waitForSelector("#playGame .playBT", {timeout:30000});
+    const directBefore = await directPage.evaluate(() => ({
+      title:document.title,
+      overlay:Boolean(document.querySelector("#release-overlay")),
+      launcherRect:(() => {const r=document.querySelector("#playGame .playBT").getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height}})()
+    }));
+    let directClick;
+    try {
+      await directPage.locator("#playGame .playBT").click({timeout:10000});
+      directClick = {clicked:true};
+    } catch(error) { directClick = {clicked:false,error:String(error)}; }
+    await directPage.waitForTimeout(5000);
+    const directAfter = await directPage.evaluate(() => ({
+      gameHTML:document.querySelector("#game")?.outerHTML.slice(0,1200)||null,
+      loaderClass:document.querySelector("#loader")?.className||null,
+      frames:[...document.querySelectorAll("#game iframe, #game frame")].map(f=>({src:f.getAttribute("src"),currentSrc:f.src}))
+    }));
+    console.log("SNOKIDO DIRECT BASELINE", JSON.stringify({directBefore,directClick,directAfter,directWgResponses}));
+  } catch(error) {
+    console.log("SNOKIDO DIRECT BASELINE ERROR", String(error), JSON.stringify(directWgResponses));
+  } finally { await directPage.close(); }
+
   await page.close();
 } catch (error) {
   console.error("LIVE SCRAMJET TEST FAILED:", error.stack || error.message);

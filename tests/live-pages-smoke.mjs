@@ -160,14 +160,28 @@ try {
   const snokidoFrame = page.frameLocator("#browser");
   // Snokido's page-level "Play Now" link is not the game launcher. The
   // actual launcher is #playGame / .playBT and reveals the hidden #game node.
-  const gameLauncher = snokidoFrame.locator("#playGame .playBT, #playGame").first();
-  const launcherCount = await gameLauncher.count().catch(() => 0);
-  console.log("SNOKIDO GAME LAUNCHER COUNT", launcherCount);
-  if (launcherCount) {
-    await gameLauncher.click({ timeout: 10000 }).catch((error) => {
-      console.log("SNOKIDO LAUNCHER CLICK ERROR", String(error));
-    });
-  }
+  const launcherProbe = await page.locator("#browser").evaluate((frame) => {
+    const doc = frame.contentDocument;
+    const el = doc?.querySelector("#playGame .playBT");
+    if (!el) return { found: false };
+    const rect = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return {
+      found: true, rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      display: style.display, visibility: style.visibility, pointerEvents: style.pointerEvents,
+      zIndex: style.zIndex, html: el.outerHTML.slice(0, 800),
+      parent: el.parentElement?.outerHTML.slice(0, 1200)
+    };
+  });
+  console.log("SNOKIDO LAUNCHER PROBE", JSON.stringify(launcherProbe));
+  const launchResult = await page.locator("#browser").evaluate((frame) => {
+    const doc = frame.contentDocument;
+    const el = doc?.querySelector("#playGame .playBT");
+    if (!el) return { clicked: false, reason: "launcher missing" };
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: doc.defaultView }));
+    return { clicked: true, defaultPrevented: false };
+  });
+  console.log("SNOKIDO DOM LAUNCH EVENT", JSON.stringify(launchResult));
   await page.waitForTimeout(20000);
   const gameState = await page.locator("#browser").evaluate((frame) => {
     const doc = frame.contentDocument;

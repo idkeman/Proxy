@@ -291,15 +291,13 @@ try {
     };
   });
   console.log("SNOKIDO RELEASE OVERLAY AFTER CLICK", JSON.stringify(overlayAfterClick));
-  if (!launchResult.clicked && overlayAfterClick.found) {
+  if (!launchResult.clicked) {
     const retry = await page.locator("#browser").evaluate((frame) => {
-      const doc = frame.contentDocument;
-      doc.querySelector("#release-overlay")?.remove();
-      const el = doc.querySelector("#playGame .playBT");
+      const el = frame.contentDocument?.querySelector("#playGame .playBT");
       el?.click();
-      return { overlayRemoved:true, launcherFound:Boolean(el) };
+      return { syntheticClickSent:true, launcherFound:Boolean(el) };
     });
-    console.log("SNOKIDO LAUNCH RETRY AFTER OVERLAY REMOVAL", JSON.stringify(retry));
+    console.log("SNOKIDO SYNTHETIC LAUNCH FALLBACK", JSON.stringify(retry));
   }
   await page.waitForTimeout(20000);
   const gameState = await page.locator("#browser").evaluate((frame) => {
@@ -425,13 +423,23 @@ try {
       await directPage.locator("#playGame .playBT").click({timeout:10000});
       directClick = {clicked:true};
     } catch(error) { directClick = {clicked:false,error:String(error)}; }
-    await directPage.waitForTimeout(5000);
+    await directPage.waitForTimeout(15000);
     const directAfter = await directPage.evaluate(() => ({
       gameHTML:document.querySelector("#game")?.outerHTML.slice(0,1200)||null,
       loaderClass:document.querySelector("#loader")?.className||null,
       frames:[...document.querySelectorAll("#game iframe, #game frame")].map(f=>({src:f.getAttribute("src"),currentSrc:f.src}))
     }));
-    console.log("SNOKIDO DIRECT BASELINE", JSON.stringify({directBefore,directClick,directAfter,directWgResponses}));
+    const directGameFrames = await Promise.all(directPage.frames().map(async f => {
+      const item={url:f.url(),name:f.name()};
+      try { item.state=await f.evaluate(()=>({
+        title:document.title,readyState:document.readyState,
+        canvases:[...document.querySelectorAll("canvas")].map(c=>({width:c.width,height:c.height,rect:(()=>{const r=c.getBoundingClientRect();return{width:r.width,height:r.height}})()})),
+        crossOriginIsolated:window.crossOriginIsolated,sharedArrayBuffer:typeof SharedArrayBuffer==="function",
+        text:(document.body?.innerText||"").slice(0,300)
+      })); } catch(error){item.error=String(error);}
+      return item;
+    }));
+    console.log("SNOKIDO DIRECT BASELINE", JSON.stringify({directBefore,directClick,directAfter,directGameFrames,directWgResponses}));
   } catch(error) {
     console.log("SNOKIDO DIRECT BASELINE ERROR", String(error), JSON.stringify(directWgResponses));
   } finally { await directPage.close(); }

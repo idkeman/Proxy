@@ -166,21 +166,34 @@ try {
     if (!el) return { found: false };
     const rect = el.getBoundingClientRect();
     const style = getComputedStyle(el);
+    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+    const hit = doc.elementFromPoint(x, y);
+    const events = [];
+    for (const type of ["pointerdown", "mousedown", "mouseup", "click"]) {
+      doc.addEventListener(type, event => {
+        if (event.target === el || el.contains(event.target)) events.push({type, trusted:event.isTrusted, target:event.target.tagName});
+      }, {capture:true, once:true});
+    }
     return {
       found: true, rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
       display: style.display, visibility: style.visibility, pointerEvents: style.pointerEvents,
       zIndex: style.zIndex, html: el.outerHTML.slice(0, 800),
-      parent: el.parentElement?.outerHTML.slice(0, 1200)
+      elementFromPoint: hit ? {tag:hit.tagName,id:hit.id,className:String(hit.className||"")} : null,
+      isTargetTopmost: hit === el || el.contains(hit),
+      onclick: String(el.onclick || el.parentElement?.onclick || null),
+      parent: el.parentElement?.outerHTML.slice(0, 1200),
+      capturedEvents: events
     };
   });
   console.log("SNOKIDO LAUNCHER PROBE", JSON.stringify(launcherProbe));
+  await page.waitForTimeout(1500);
   let launchResult = { clicked: false, reason: "launcher missing" };
   try {
     const launcher = page.frameLocator("#browser").locator("#playGame .playBT");
-    await launcher.click({ force: true, timeout: 10000 });
-    launchResult = { clicked: true, method: "trusted Playwright pointer click" };
+    await launcher.click({ timeout: 10000 });
+    launchResult = { clicked: true, method: "normal trusted Playwright pointer click" };
   } catch (error) {
-    launchResult = { clicked: false, method: "trusted Playwright pointer click", error: String(error) };
+    launchResult = { clicked: false, method: "normal trusted Playwright pointer click", error: String(error) };
   }
   console.log("SNOKIDO TRUSTED LAUNCH CLICK", JSON.stringify(launchResult));
   await page.waitForTimeout(20000);

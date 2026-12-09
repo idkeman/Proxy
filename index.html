@@ -1507,7 +1507,9 @@
           sessionStorage.setItem(isolationReloadKey, '1');
           status.textContent = 'Enabling game compatibility…';
           location.reload();
-          return;
+          // This is a top-level module, so suspend initialization until the
+          // browser replaces this document with the isolated navigation.
+          await new Promise(() => {});
         }
         sessionStorage.removeItem(isolationReloadKey);
         if (!crossOriginIsolated) {

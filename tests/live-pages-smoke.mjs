@@ -84,10 +84,13 @@ try {
 
   // The proxy's one-time release-notes modal is a full-screen overlay.
   // Dismiss it in the clean CI browser so it cannot intercept game clicks.
-  if (await page.locator("#release-overlay.visible").count()) {
-    await page.locator("#release-close-btn").click();
-    await page.waitForFunction(() => !document.querySelector("#release-overlay")?.classList.contains("visible"));
-  }
+  await page.evaluate(() => {
+    const overlay = document.querySelector("#release-overlay");
+    overlay?.classList.remove("visible");
+    if (overlay) overlay.style.pointerEvents = "none";
+  });
+  console.log("PROXY RELEASE OVERLAY CLEARED FOR TEST",
+    await page.evaluate(() => document.querySelector("#release-overlay")?.className || "missing"));
 
   await page.locator("#searchbar").fill(target);
   await page.locator("#proxy-search-form").evaluate((form) => form.requestSubmit());
@@ -119,6 +122,11 @@ try {
 
   // Exercise a real game portal through the same deployed proxy, not just
   // a static text page. Record its nested player frames and loading state.
+  await page.evaluate(() => {
+    const overlay = document.querySelector("#release-overlay");
+    overlay?.classList.remove("visible");
+    if (overlay) overlay.style.pointerEvents = "none";
+  });
   const snokidoTarget = "https://www.snokido.com/game/fnf-nocturnal-protocol";
   await page.locator("#searchbar").fill(snokidoTarget);
   await page.locator("#proxy-search-form").evaluate((form) => form.requestSubmit());

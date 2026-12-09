@@ -49,12 +49,17 @@ assert.equal(html.includes("transport.txt"), false, "do not switch transports fr
 assert.match(worker, /controller\/controller\.sw\.js\?v=2\.1\.0/, "load the matching Scramjet 2.1.0 service worker");
 assert.match(worker, /\$scramjetController\.shouldRoute/, "route through the Scramjet controller worker");
 assert.match(worker, /\$scramjetController\.route/, "use the Scramjet controller request handler");
+assert.match(worker, /Cross-Origin-Opener-Policy/, "add COOP to the proxy shell navigation");
+assert.match(worker, /Cross-Origin-Embedder-Policy/, "add COEP to the proxy shell navigation");
+assert.match(worker, /credentialless/, "use the less restrictive credentialless isolation mode");
 assert.match(pagesWorkflow, /@mercuryworkshop\/scramjet@2\.1\.0/, "pin the stable Scramjet core");
 assert.match(pagesWorkflow, /@mercuryworkshop\/scramjet-controller@0\.1\.0/, "pin the matching controller release");
 assert.match(pagesWorkflow, /@mercuryworkshop\/epoxy-transport@3\.0\.2/, "pin the matching current Epoxy transport");
 assert.equal(pagesWorkflow.includes("@titaniumnetwork-dev/ultraviolet"), false, "the deployment must not install Ultraviolet");
 assert.equal(packageJson.dependencies, undefined, "the local app must not pull in a second proxy engine");
 assert.match(wisp, /Wisp WebSocket endpoint|Deno\.upgradeWebSocket/, "Supabase function remains a Wisp WebSocket service");
+assert.match(wisp, /2052, 2053, 2082, 2083, 2086, 2087, 2095, 2096/, "allow alternate HTTP/WebSocket ports");
+assert.match(wisp, /8080, 8081, 8443, 8880, 8888/, "allow common alternate HTTP/WebSocket ports");
 assert.match(wisp, /const queueWrite = \(/, "serialize writes per Wisp TCP stream");
 assert.match(wisp, /writeChain = stream\.writeChain\.then/, "preserve FIFO ordering under concurrent WebSocket messages");
 assert.match(wisp, /pendingBytes/, "bound queued TCP payload memory");

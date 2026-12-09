@@ -186,6 +186,10 @@ try {
     };
   });
   console.log("SNOKIDO LAUNCHER PROBE", JSON.stringify(launcherProbe));
+  const proxyCompatStyle = await page.locator("#browser").evaluate(frame =>
+    Boolean(frame.contentDocument?.getElementById("proxy-snokido-launch-compat"))
+  );
+  console.log("SNOKIDO PROXY COMPAT STYLE", proxyCompatStyle);
   const releaseOverlayProbe = await page.locator("#browser").evaluate((frame) => {
     const doc = frame.contentDocument;
     const el = doc?.querySelector("#release-overlay");

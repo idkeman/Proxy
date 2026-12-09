@@ -45,5 +45,8 @@ assert.match(wisp, /pendingBytes/, "bound queued TCP payload memory");
 assert.match(wisp, /new Uint8Array\(\[reason\]\)/, "encode Wisp CLOSE with its one-byte payload");
 assert.match(wisp, /closeStream\(frame\.streamID, 1, true\)/, "remove failed TCP CONNECT streams from the stream map");
 assert.doesNotMatch(wisp, /await writeAll\(stream\.conn, frame\.payload\)/, "never write concurrent DATA frames directly to the TCP socket");
+assert.match(wisp, /Non-canonical IPv4 address blocked/, "reject ambiguous numeric IPv4 forms");
+assert.match(wisp, /normalizedHost\.length > 253/, "bound DNS hostname length before resolution");
+assert.match(wisp, /b === 88 && c === 99/, "block the reserved 192.88.99.0/24 IPv4 range");
 
 console.log("Scramjet 2.1.0-only checks passed: core, controller, Epoxy/Wisp transport, and project-scoped paths.");

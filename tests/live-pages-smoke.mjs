@@ -56,7 +56,7 @@ try {
   const badResponses = [];
 
   page.on("response", (response) => {
-    if (response.status() >= 400) badResponses.push("HTTP " + response.status() + " " + response.url());
+    if (response.status() >= 400) badResponses.push({ status: response.status(), url: response.url(), headers: response.headers(), body: response.text().then(text => text.slice(0, 3000)).catch(error => String(error)) });
   });
   page.on("pageerror", (error) => runtimeErrors.push(error.stack || error.message));
   page.on("console", (message) => {
@@ -205,9 +205,25 @@ try {
       })()
     };
   });
+  const nestedFrames = await Promise.all(page.frames().map(async (child) => {
+    const item = { url: child.url(), name: child.name() };
+    try {
+      item.title = await child.title();
+      item.state = await child.evaluate(() => ({
+        readyState: document.readyState,
+        title: document.title,
+        text: (document.body?.innerText || "").slice(0, 1600),
+        canvases: document.querySelectorAll("canvas").length,
+        scripts: [...document.scripts].map(s => s.src).filter(Boolean).slice(0, 30),
+        resources: performance.getEntriesByType("resource").map(r => r.name).filter(Boolean).slice(-60)
+      }));
+    } catch (error) { item.error = String(error); }
+    return item;
+  }));
   console.log("SNOKIDO GAME START DIAGNOSTICS", JSON.stringify(gameState));
+  console.log("SNOKIDO NESTED FRAME DIAGNOSTICS", JSON.stringify(nestedFrames));
   console.log("SNOKIDO NETWORK FAILURES", JSON.stringify(failedRequests));
-  console.log("SNOKIDO HTTP ERRORS", JSON.stringify(badResponses));
+  console.log("SNOKIDO HTTP ERRORS", JSON.stringify(await Promise.all(badResponses.map(async item => ({...item, body: await item.body})))));
   console.log("SNOKIDO RUNTIME ERRORS", JSON.stringify(runtimeErrors));
   await page.close();
 } catch (error) {

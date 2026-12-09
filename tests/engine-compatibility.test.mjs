@@ -50,6 +50,8 @@ assert.equal(html.includes("transport.txt"), false, "do not switch transports fr
 assert.match(worker, /controller\/controller\.sw\.js\?v=2\.1\.0/, "load the matching Scramjet 2.1.0 service worker");
 assert.match(worker, /\$scramjetController\.shouldRoute/, "route through the Scramjet controller worker");
 assert.match(worker, /\$scramjetController\.route/, "use the Scramjet controller request handler");
+assert.match(worker, /Cross-Origin-Embedder-Policy/, "apply COEP to proxied document navigations inside the managed iframe");
+assert.match(worker, /response\.status >= 200 &&\s*response\.status < 300/, "only decorate successful proxied document responses");
 assert.match(worker, /Cross-Origin-Opener-Policy/, "add COOP to the proxy shell navigation");
 assert.match(worker, /Cross-Origin-Embedder-Policy/, "add COEP to the proxy shell navigation");
 assert.match(worker, /credentialless/, "use the less restrictive credentialless isolation mode");

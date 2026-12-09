@@ -228,7 +228,15 @@ try {
             visibility: getComputedStyle(canvas).visibility,
             context: gl ? (gl instanceof WebGL2RenderingContext ? "webgl2" : "webgl") : ctx ? "2d" : "none",
             pixel,
-            webglRenderer: gl ? (() => { try { return gl.getParameter(gl.RENDERER); } catch { return null; } })() : null
+            webglRenderer: gl ? (() => { try { return gl.getParameter(gl.RENDERER); } catch { return null; } })() : null,
+            preview: (() => {
+              try {
+                const thumb = document.createElement("canvas");
+                thumb.width = 240; thumb.height = 135;
+                thumb.getContext("2d").drawImage(canvas, 0, 0, 240, 135);
+                return thumb.toDataURL("image/jpeg", 0.55);
+              } catch (error) { return "unavailable: " + String(error); }
+            })()
           };
         }),
         crossOriginIsolated: window.crossOriginIsolated,

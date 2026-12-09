@@ -82,6 +82,13 @@ try {
   }
   if (!ready) throw new Error("Deployed Scramjet did not become ready: " + (lastError?.stack || lastError?.message));
 
+  // The proxy's one-time release-notes modal is a full-screen overlay.
+  // Dismiss it in the clean CI browser so it cannot intercept game clicks.
+  if (await page.locator("#release-overlay.visible").count()) {
+    await page.locator("#release-close-btn").click();
+    await page.waitForFunction(() => !document.querySelector("#release-overlay")?.classList.contains("visible"));
+  }
+
   await page.locator("#searchbar").fill(target);
   await page.locator("#proxy-search-form").evaluate((form) => form.requestSubmit());
   await page.waitForFunction(() => document.querySelector("#browser")?.classList.contains("visible"), { timeout: 15000 });

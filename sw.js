@@ -19,5 +19,32 @@ if (
 self.addEventListener("fetch", (event) => {
   if (self.$scramjetController.shouldRoute(event)) {
     event.respondWith(self.$scramjetController.route(event));
+    return;
+  }
+
+  // GitHub Pages cannot configure response headers. Add isolation headers
+  // to the proxy shell's own navigation so SharedArrayBuffer and threaded
+  // WebAssembly work in proxied games. credentialless avoids blocking
+  // ordinary third-party no-CORS assets in the shell.
+  const requestUrl = new URL(event.request.url);
+  const scopePath = new URL(self.registration.scope).pathname;
+  const isShellNavigation =
+    event.request.mode === "navigate" &&
+    requestUrl.origin === self.location.origin &&
+    (requestUrl.pathname === scopePath || requestUrl.pathname === scopePath + "index.html");
+
+  if (isShellNavigation) {
+    event.respondWith((async () => {
+      const response = await fetch(event.request);
+      if (!response.ok) return response;
+      const headers = new Headers(response.headers);
+      headers.set("Cross-Origin-Opener-Policy", "same-origin");
+      headers.set("Cross-Origin-Embedder-Policy", "credentialless");
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers
+      });
+    })());
   }
 });

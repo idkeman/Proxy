@@ -186,6 +186,29 @@ try {
     };
   });
   console.log("SNOKIDO LAUNCHER PROBE", JSON.stringify(launcherProbe));
+  const shadowOverlayProbe = await page.locator("#browser").evaluate(frame => {
+    const doc=frame.contentDocument;
+    function find(root, path=[]) {
+      const direct=root.querySelector?.("#release-overlay");
+      if(direct) return {element:direct,path,host:root.host?.tagName||null};
+      for(const el of root.querySelectorAll?.("*")||[]) {
+        if(el.shadowRoot) {
+          const result=find(el.shadowRoot,[...path,el.tagName.toLowerCase()+"#"+el.id]);
+          if(result) return result;
+        }
+      }
+      return null;
+    }
+    const result=find(doc);
+    if(!result) return {found:false};
+    const el=result.element, rect=el.getBoundingClientRect(), style=getComputedStyle(el);
+    const snapshot={found:true,path:result.path,host:result.host,text:(el.innerText||"").slice(0,1000),
+      html:el.outerHTML.slice(0,3000),rect:{x:rect.x,y:rect.y,width:rect.width,height:rect.height},
+      style:{display:style.display,visibility:style.visibility,pointerEvents:style.pointerEvents,zIndex:style.zIndex}};
+    el.style.setProperty("pointer-events","none","important");
+    return {...snapshot,inlinePointerEvents:el.style.pointerEvents};
+  });
+  console.log("SNOKIDO SHADOW OVERLAY PROBE", JSON.stringify(shadowOverlayProbe));
   const proxyCompatStyle = await page.locator("#browser").evaluate(frame =>
     Boolean(frame.contentDocument?.getElementById("proxy-snokido-launch-compat"))
   );

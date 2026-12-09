@@ -1205,43 +1205,10 @@
       // overlay can sit above #playGame .playBT and swallow the real click.
       // Keep its visual content, but make it click-through on Snokido game
       // pages so the actual game launcher receives pointer input.
-      let snokidoCompatRetryTimer = null;
-      function installSnokidoLaunchCompatibility() {
-        try {
-          const doc = frame.contentDocument;
-          if (!doc) return false;
-          if (doc.getElementById('proxy-snokido-launch-compat')) return true;
-          const hasLauncher = Boolean(doc.querySelector('#playGame .playBT'));
-          if (!hasLauncher || !/snokido/i.test(doc.title || '')) return false;
-          const style = doc.createElement('style');
-          style.id = 'proxy-snokido-launch-compat';
-          style.textContent = '#release-overlay { pointer-events: none !important; }';
-          (doc.head || doc.documentElement).appendChild(style);
-          console.info('[Proxy] Enabled Snokido game-launch click compatibility.');
-          return true;
-        } catch (error) {
-          console.debug('[Proxy] Snokido compatibility hook unavailable:', error);
-          return false;
-        }
-      }
-      function retrySnokidoLaunchCompatibility() {
-        if (snokidoCompatRetryTimer) clearInterval(snokidoCompatRetryTimer);
-        if (installSnokidoLaunchCompatibility()) return;
-        let attempts = 0;
-        snokidoCompatRetryTimer = setInterval(() => {
-          attempts++;
-          if (installSnokidoLaunchCompatibility() || attempts >= 40) {
-            clearInterval(snokidoCompatRetryTimer);
-            snokidoCompatRetryTimer = null;
-          }
-        }, 250);
-      }
-
       // Fire the loading bar to completion whenever the iframe finishes
       // loading — this covers both initial navigation and in-site link clicks
       let confettiStoppedForSession = false
       frame.addEventListener('load', () => {
-        retrySnokidoLaunchCompatibility();
         if (browsing) {
           finishLoadBar()
           // Once a proxied page has successfully loaded, give it 5 seconds

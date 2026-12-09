@@ -158,11 +158,17 @@ try {
   // whether the nested game frame appears. A missing player is reported
   // with the portal DOM snapshot above rather than silently called a pass.
   const snokidoFrame = page.frameLocator("#browser");
-  const playNow = snokidoFrame.getByText("Play Now", { exact: false }).first();
-  if (await playNow.count().catch(() => 0)) {
-    await playNow.click({ timeout: 5000 }).catch(() => {});
+  // Snokido's page-level "Play Now" link is not the game launcher. The
+  // actual launcher is #playGame / .playBT and reveals the hidden #game node.
+  const gameLauncher = snokidoFrame.locator("#playGame .playBT, #playGame").first();
+  const launcherCount = await gameLauncher.count().catch(() => 0);
+  console.log("SNOKIDO GAME LAUNCHER COUNT", launcherCount);
+  if (launcherCount) {
+    await gameLauncher.click({ timeout: 10000 }).catch((error) => {
+      console.log("SNOKIDO LAUNCHER CLICK ERROR", String(error));
+    });
   }
-  await page.waitForTimeout(12000);
+  await page.waitForTimeout(20000);
   const gameState = await page.locator("#browser").evaluate((frame) => {
     const doc = frame.contentDocument;
     return {
@@ -174,7 +180,15 @@ try {
         currentSrc: child.src,
         readyState: (() => { try { return child.contentDocument?.readyState || "cross-origin"; } catch { return "cross-origin"; } })()
       })),
-      canvases: doc?.querySelectorAll("canvas").length || 0
+      canvases: doc?.querySelectorAll("canvas").length || 0,
+      gameNode: (() => {
+        const el = doc?.querySelector("#game");
+        return el ? { display: getComputedStyle(el).display, visibility: getComputedStyle(el).visibility, html: el.outerHTML.slice(0, 1800) } : null;
+      })(),
+      loader: (() => {
+        const el = doc?.querySelector("#loader");
+        return el ? { className: el.className, display: getComputedStyle(el).display, text: el.innerText, html: el.outerHTML.slice(0, 900) } : null;
+      })()
     };
   });
   console.log("SNOKIDO GAME START DIAGNOSTICS", JSON.stringify(gameState));

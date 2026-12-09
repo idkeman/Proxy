@@ -209,6 +209,20 @@ try {
     return {...snapshot,inlinePointerEvents:el.style.pointerEvents};
   });
   console.log("SNOKIDO SHADOW OVERLAY PROBE", JSON.stringify(shadowOverlayProbe));
+  const overlayFrameMatches = await Promise.all(page.frames().map(async f => {
+    try {
+      const locator=f.locator("#release-overlay");
+      const count=await locator.count();
+      if(!count) return null;
+      return {
+        url:f.url(),name:f.name(),count,
+        text:(await locator.first().innerText().catch(()=> "" )).slice(0,1000),
+        box:await locator.first().boundingBox().catch(()=>null),
+        html:await locator.first().evaluate(el=>el.outerHTML.slice(0,2500)).catch(error=>"unavailable: "+String(error))
+      };
+    } catch(error) { return {url:f.url(),error:String(error)}; }
+  }));
+  console.log("SNOKIDO OVERLAY FRAME MATCHES", JSON.stringify(overlayFrameMatches.filter(Boolean)));
   const proxyCompatStyle = await page.locator("#browser").evaluate(frame =>
     Boolean(frame.contentDocument?.getElementById("proxy-snokido-launch-compat"))
   );
